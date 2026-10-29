@@ -422,6 +422,7 @@ class AudioController extends GetxController
       }),
       stream.duration.listen((duration) {
         this.duration.value = duration.inSeconds;
+        videoPlayerServiceHandler?.onUpdateDuration(duration.inSeconds);
       }),
       stream.playing.listen((playing) {
         if (playing) {
@@ -431,12 +432,14 @@ class AudioController extends GetxController
           _updatePlaybackState();
         } else {
           animController.reverse();
-          _playerStatus = .paused;
+          if (!player!.state.completed) {
+            _playerStatus = .paused;
+          }
           _startStatusTimer();
         }
       }),
       stream.buffering.listen((bool buffering) {
-        if (!_playerStatus.isCompleted) {
+        if (_playerStatus.isPlaying) {
           _stopStatusTimer();
           _updatePlaybackState();
         }
@@ -446,6 +449,7 @@ class AudioController extends GetxController
         if (completed) {
           _playerStatus = .completed;
           _startStatusTimer();
+          _updatePlaybackState(position: Duration(seconds: duration.value));
           if (shutdownTimerService.isWaiting) {
             shutdownTimerService.handleWaiting();
           } else {

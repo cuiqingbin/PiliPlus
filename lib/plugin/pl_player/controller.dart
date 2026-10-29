@@ -103,6 +103,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   void updateDuration(Duration value) {
     duration.value = value.inSeconds;
     durationInMilliseconds = value.inMilliseconds;
+    videoPlayerServiceHandler?.onUpdateDuration(value.inSeconds);
   }
 
   int _playerCount = 0;
@@ -1035,14 +1036,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             }
           }
         } else {
-          playerStatus = .paused;
+          if (!player.state.completed) {
+            playerStatus = .paused;
+          }
           _startWakeLockTimer();
           _disableAutoEnterPip();
           _updateIOSPip();
         }
 
-        for (final element in _statusListeners) {
-          element(playing ? .playing : .paused);
+        if (playing || !player.state.completed) {
+          for (final element in _statusListeners) {
+            element(playing ? .playing : .paused);
+          }
         }
 
         final seconds = videoPlayerController!.state.position.inSeconds;
@@ -1055,7 +1060,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       stream.completed.listen((bool completed) {
         if (completed) {
           playerStatus = .completed;
+          isBuffering.value = false;
           _startWakeLockTimer();
+          _updatePlaybackState(position: Duration(seconds: duration.value));
 
           for (final element in _statusListeners) {
             element(.completed);
@@ -1091,8 +1098,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         buffered.value = buffer.inSeconds;
       }),
       stream.buffering.listen((bool buffering) {
+        if (player.state.completed || playerStatus.isCompleted) {
+          isBuffering.value = false;
+          return;
+        }
         isBuffering.value = buffering;
-        if (!playerStatus.isCompleted) {
+        if (playerStatus.isPlaying) {
           _stopWakeLockTimer();
           _updatePlaybackState();
         }
@@ -1187,7 +1198,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     danmakuController?.clear();
     try {
       await _videoPlayerController?.seek(position);
-      _updateIOSPip(position);
+      _updatePlaybackState(position: position);
     } catch (e) {
       if (kDebugMode) debugPrint('seek failed: $e');
     }

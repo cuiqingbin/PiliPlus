@@ -146,6 +146,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       }
     }
     _lastConfig = newConfig;
+    _lastPos = position;
 
     final AudioProcessingState processingState;
     final bool playing;
@@ -157,7 +158,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
         playing = true;
         processingState = isBuffering ? .buffering : .ready;
       case .paused:
-        playing = isBuffering;
+        playing = false;
         processingState = isBuffering ? .buffering : .ready;
     }
     _updateState(
@@ -222,6 +223,18 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  void onUpdateDuration(int seconds) {
+    if (!enableBackgroundPlay || _item.isEmpty || seconds <= 0) return;
+    final last = _item.last;
+    if (last.isLive == true) return;
+    final newDuration = Duration(seconds: seconds);
+    if (last.duration != newDuration) {
+      final updated = last.copyWith(duration: newDuration);
+      _item[_item.length - 1] = updated;
+      setMediaItem(updated);
+    }
+  }
+
   void onVideoDetailChange(
     dynamic data,
     int cid,
@@ -238,17 +251,29 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
 
     Uri getUri(String? cover) => Uri.parse(ImageUtils.safeThumbnailUrl(cover));
 
+    Duration resolveDuration(int fallbackSeconds) {
+      final player = PlPlayerController.instance;
+      if (player != null &&
+          (player.cid == cid || cid == 0) &&
+          player.duration.value > 0) {
+        return Duration(seconds: player.duration.value);
+      }
+      return Duration(seconds: fallbackSeconds);
+    }
+
     late final id = '$cid$herotag';
     final MediaItem mediaItem;
     switch (data) {
       case VideoDetailData(:final pages):
+        final current =
+            pages?.firstWhereOrNull((e) => e.cid == cid) ?? pages?.firstOrNull;
+        final fallbackSeconds = current?.duration ?? data.duration ?? 0;
         if (pages != null && pages.length > 1) {
-          final current = pages.firstWhereOrNull((e) => e.cid == cid);
           mediaItem = MediaItem(
             id: id,
             title: current?.part ?? '',
             artist: data.owner?.name,
-            duration: Duration(seconds: current?.duration ?? 0),
+            duration: resolveDuration(fallbackSeconds),
             artUri: getUri(data.pic),
           );
         } else {
@@ -256,7 +281,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
             id: id,
             title: data.title ?? '',
             artist: data.owner?.name,
-            duration: Duration(seconds: data.duration ?? 0),
+            duration: resolveDuration(fallbackSeconds),
             artUri: getUri(data.pic),
           );
         }
@@ -265,9 +290,11 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
           id: id,
           title: data.showTitle ?? data.longTitle ?? data.title ?? '',
           artist: artist,
-          duration: data.from == 'pugv'
-              ? Duration(seconds: data.duration ?? 0)
-              : Duration(milliseconds: data.duration ?? 0),
+          duration: resolveDuration(
+            data.from == 'pugv'
+                ? (data.duration ?? 0)
+                : (data.duration ?? 0) ~/ 1000,
+          ),
           artUri: getUri(data.cover),
         );
       case RoomInfoH5Data():
@@ -283,7 +310,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
           id: id,
           title: data.part ?? '',
           artist: artist,
-          duration: Duration(seconds: data.duration ?? 0),
+          duration: resolveDuration(data.duration ?? 0),
           artUri: getUri(cover),
         );
       case DetailItem(:final arc):
@@ -291,7 +318,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
           id: id,
           title: arc.title,
           artist: data.owner.name,
-          duration: Duration(seconds: arc.duration.toInt()),
+          duration: resolveDuration(arc.duration.toInt()),
           artUri: getUri(arc.cover),
         );
       case BiliDownloadEntryInfo():
@@ -305,7 +332,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
           id: id,
           title: data.showTitle,
           artist: data.ownerName,
-          duration: Duration(milliseconds: data.totalTimeMilli),
+          duration: resolveDuration(data.totalTimeMilli ~/ 1000),
           artUri: uri,
         );
       default:

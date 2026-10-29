@@ -4,9 +4,7 @@ import 'dart:ui';
 
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
-import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
-import 'package:PiliPlus/common/widgets/extra_hittest_stack.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -17,13 +15,11 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
 import 'package:PiliPlus/models/common/live/live_contribution_rank_type.dart';
 import 'package:PiliPlus/models_new/live/live_room_info_h5/data.dart';
-import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/live_room/contribution_rank/controller.dart';
 import 'package:PiliPlus/pages/live_room/contribution_rank/view.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/live_room/schedule/view.dart';
-import 'package:PiliPlus/pages/live_room/superchat/superchat_card.dart';
 import 'package:PiliPlus/pages/live_room/superchat/superchat_panel.dart';
 import 'package:PiliPlus/pages/live_room/widgets/bottom_control.dart';
 import 'package:PiliPlus/pages/live_room/widgets/chat_panel.dart';
@@ -47,7 +43,6 @@ import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
-import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
@@ -69,7 +64,6 @@ class LiveRoomPage extends StatefulWidget {
 
 class _LiveRoomPageState extends State<LiveRoomPage>
     with WidgetsBindingObserver, RouteAware, RouteAwareMixin {
-  late final fullScreenSCWidth = Pref.fullScreenSCWidth;
   final String heroTag = Utils.generateRandomString(6);
   late final LiveRoomController _liveRoomController;
   late final PlPlayerController plPlayerController;
@@ -250,11 +244,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     Alignment alignment = Alignment.center,
     bool needDm = true,
   }) {
-    if (!isFullScreen && !plPlayerController.isDesktopPip) {
-      _liveRoomController.fsSC.value = null;
-    }
     _liveRoomController.isFullScreen = isFullScreen;
-    Widget player = Obx(
+    final Widget player = Obx(
       key: playerKey,
       () {
         if (_liveRoomController.isLoaded.value && plPlayerController.isLive) {
@@ -295,79 +286,6 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         return const SizedBox.shrink();
       },
     );
-    if (_liveRoomController.showSuperChat &&
-        (isFullScreen || plPlayerController.isDesktopPip)) {
-      player = Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(child: player),
-          if (kDebugMode) ...[
-            Positioned(
-              top: 50,
-              right: 0,
-              child: TextButton(
-                onPressed: () {
-                  final item = SuperChatItem.random;
-                  _liveRoomController
-                    ..fsSC.value = item
-                    ..addDm(item);
-                },
-                child: const Text('add superchat'),
-              ),
-            ),
-            Positioned(
-              right: 0,
-              top: 90,
-              child: TextButton(
-                onPressed: () {
-                  _liveRoomController.fsSC.value = null;
-                },
-                child: const Text('remove superchat'),
-              ),
-            ),
-          ],
-          Positioned(
-            left: padding.left + 25,
-            bottom: 25,
-            width: fullScreenSCWidth,
-            child: Obx(() {
-              final item = _liveRoomController.fsSC.value;
-              if (item == null) {
-                return const SizedBox.shrink();
-              }
-              try {
-                return ExtraHitTestStack(
-                  key: ValueKey(item.id),
-                  clipBehavior: Clip.none,
-                  children: [
-                    SuperChatCard(
-                      item: item,
-                      onRemove: () => _liveRoomController.fsSC.value = null,
-                      onReport: () => _liveRoomController.reportSC(item),
-                    ),
-                    Positioned(
-                      right: -6,
-                      top: -6,
-                      child: iconButton(
-                        size: 24,
-                        iconSize: 14,
-                        bgColor: const Color(0xEEFFFFFF),
-                        iconColor: Colors.black54,
-                        icon: const Icon(Icons.clear),
-                        onPressed: () => _liveRoomController.fsSC.value = null,
-                      ),
-                    ),
-                  ],
-                );
-              } catch (_) {
-                if (kDebugMode) rethrow;
-                return const SizedBox.shrink();
-              }
-            }),
-          ),
-        ],
-      );
-    }
     return popScope(
       canPop: !isFullScreen && !plPlayerController.isDesktopPip,
       onPopInvokedWithResult: plPlayerController.onPopInvokedWithResult,
