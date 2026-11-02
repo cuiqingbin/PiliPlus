@@ -398,6 +398,7 @@ class AudioController extends GetxController
           'volume': PlatformUtils.isDesktop
               ? (desktopVolume.value * 100).toString()
               : Pref.playerVolume.toString(),
+          'network-timeout': '10',
           ...Pref.initBuffer(),
         },
       ),

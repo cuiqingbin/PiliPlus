@@ -24,6 +24,7 @@ import 'package:PiliPlus/pages/live_room/send_danmaku/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/tcp/live.dart';
@@ -35,6 +36,7 @@ import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/extension/rx_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/play_url_expiry.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
@@ -224,16 +226,49 @@ class LiveRoomController extends GetxController {
     if (videoUrl == null) {
       return null;
     }
+    if (_liveUrlExpiryTrusted && _isLiveUrlExpiredOrNear(videoUrl)) {
+      return queryLiveUrl(
+        autoFullScreenFlag: autoFullScreenFlag,
+        autoplay: autoplay,
+      );
+    }
     return plPlayerController.setDataSource(
       NetworkSource(videoSource: videoUrl!, audioSource: null),
       isLive: true,
       autoplay: autoplay,
       isVertical: isPortrait.value,
       autoFullScreenFlag: autoFullScreenFlag,
+      onSourceRefresh: _refreshLiveSource,
     );
   }
 
-  Future<void> queryLiveUrl({bool autoFullScreenFlag = false}) async {
+  /// Whether [videoUrl]'s expiry is consistent with the device clock, checked
+  /// when the URL is fetched.
+  bool _liveUrlExpiryTrusted = true;
+
+  bool _offlineNotified = false;
+
+  static bool _isLiveUrlExpiredOrNear(String? url) =>
+      PlayUrlExpiry.isExpiredOrNear(
+        [url],
+        margin: PlayUrlExpiry.minUsableLifetime,
+      );
+
+  Future<bool> _refreshLiveSource() async {
+    if (isClosed) return false;
+    final ok = await queryLiveUrl(silent: true);
+    return ok &&
+        !isClosed &&
+        plPlayerController.dataStatus.value == DataStatus.loaded;
+  }
+
+  /// Returns whether a play URL was obtained. [silent] suppresses the error
+  /// dialog for request failures.
+  Future<bool> queryLiveUrl({
+    bool autoFullScreenFlag = false,
+    bool autoplay = true,
+    bool silent = false,
+  }) async {
     currentQn ??= await ConnectivityUtils.isWiFi
         ? Pref.liveQuality
         : Pref.liveQualityCellular;
@@ -244,13 +279,17 @@ class LiveRoomController extends GetxController {
     );
     if (res case Success(:final response)) {
       if (response.liveStatus != 1) {
-        _showDialog('当前直播间未开播');
-        return;
+        // Automatic retries keep running after the stream ends; don't stack
+        // a dialog for each of them.
+        if (!silent || !_offlineNotified) _showDialog('当前直播间未开播');
+        _offlineNotified = true;
+        return false;
       }
+      _offlineNotified = false;
       final playurl = response.playurlInfo?.playurl;
       if (playurl == null) {
-        _showDialog('无法获取播放地址');
-        return;
+        if (!silent) _showDialog('无法获取播放地址');
+        return false;
       }
       ruid = response.uid;
       if (response.roomId case final roomId?) {
@@ -267,12 +306,16 @@ class LiveRoomController extends GetxController {
           formatIndex: formatIndex,
           codecIndex: codecIndex,
           liveUrlIndex: liveUrlIndex,
+          autoplay: autoplay,
+          freshUrl: true,
         ),
         if (!isLoaded.value && Accounts.heartbeat.isLogin) _fetchBlockRules(),
       ]);
       isLoaded.value = true;
+      return true;
     } else {
-      _showDialog(res.toString());
+      if (!silent) _showDialog(res.toString());
+      return false;
     }
   }
 
@@ -309,11 +352,15 @@ class LiveRoomController extends GetxController {
     }
   }
 
+  /// [freshUrl] means [stream] was just fetched: an expired CDN may then be
+  /// swapped for another one, and the expiry trust is re-evaluated.
   Future<void>? initLiveUrl({
     int streamIndex = 0,
     int formatIndex = 0,
     int codecIndex = 0,
     int liveUrlIndex = 0,
+    bool autoplay = true,
+    bool freshUrl = false,
   }) {
     this.streamIndex = streamIndex;
     this.formatIndex = formatIndex;
@@ -336,8 +383,23 @@ class LiveRoomController extends GetxController {
     }).toList();
     currentQnDesc.value =
         LiveQuality.fromCode(currentQn)?.desc ?? currentQn.toString();
-    videoUrl = VideoUtils.getLiveCdnUrl(item, index: liveUrlIndex);
-    return playerInit()?.whenComplete(_startSizeSub);
+    var url = VideoUtils.getLiveCdnUrl(item, index: liveUrlIndex);
+    if (freshUrl) {
+      if (_isLiveUrlExpiredOrNear(url)) {
+        for (var index = 0; index < item.urlInfo.length; index++) {
+          if (index == liveUrlIndex) continue;
+          final candidate = VideoUtils.getLiveCdnUrl(item, index: index);
+          if (!_isLiveUrlExpiredOrNear(candidate)) {
+            this.liveUrlIndex = index;
+            url = candidate;
+            break;
+          }
+        }
+      }
+      _liveUrlExpiryTrusted = !_isLiveUrlExpiredOrNear(url);
+    }
+    videoUrl = url;
+    return playerInit(autoplay: autoplay)?.whenComplete(_startSizeSub);
   }
 
   Future<void> queryLiveInfoH5() async {

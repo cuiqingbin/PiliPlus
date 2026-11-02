@@ -95,6 +95,19 @@ abstract final class VideoUtils {
     return (liveCdnUrl ?? urlInfo.host) + e.baseUrl + urlInfo.extra;
   }
 
+  /// Puts [current] first so that refreshing the URLs of the same video keeps
+  /// its codec.
+  static List<VideoDecodeFormatType> preferCurrentCodec(
+    VideoDecodeFormatType? current,
+    List<VideoDecodeFormatType> fallback,
+  ) => current == null
+      ? fallback
+      : [
+          current,
+          for (final codec in fallback)
+            if (codec != current) codec,
+        ];
+
   static VideoDecodeFormatType selectCodec(
     Iterable<String> codecs,
     List<VideoDecodeFormatType> preferCodecs,

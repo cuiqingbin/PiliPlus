@@ -1,4 +1,4 @@
-import 'dart:async' show StreamSubscription, Timer;
+import 'dart:async' show StreamSubscription, Timer, unawaited;
 import 'dart:convert' show ascii, utf8;
 import 'dart:io' show Platform;
 import 'dart:math' show max, min;
@@ -45,6 +45,7 @@ import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/play_url_expiry.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -52,7 +53,6 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:archive/archive.dart' show getCrc32;
 import 'package:canvas_danmaku/canvas_danmaku.dart';
-import 'package:easy_debounce/easy_throttle.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart'
     show DeviceOrientation, HapticFeedback, KeyDownEvent;
@@ -72,6 +72,10 @@ import 'package:window_manager/window_manager.dart';
 
 typedef PlayCallback = Future<void>? Function();
 typedef PlayOwner = ({String tag, Type type});
+
+/// Fetches a fresh play URL and re-initialises the player with it. Returns
+/// whether the new source was actually loaded.
+typedef SourceRefreshCallback = Future<bool> Function();
 
 class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Player? _videoPlayerController;
@@ -431,6 +435,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   late double subtitleFontScale = Pref.subtitleFontScale;
   late double subtitleFontScaleFS = Pref.subtitleFontScaleFS;
   late int subtitlePaddingH = Pref.subtitlePaddingH;
+  int? tmpSubtitlePaddingB;
   late int subtitlePaddingB = Pref.subtitlePaddingB;
   late double subtitleBgOpacity = Pref.subtitleBgOpacity;
   final bool showVipDanmaku = Pref.showVipDanmaku; // loop unswitching
@@ -533,7 +538,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void onUpdatePadding(EdgeInsets padding) {
+    tmpSubtitlePaddingB = null;
     subtitlePaddingB = padding.bottom.round().clamp(0, 200);
+    updateSubtitleStyle();
     putSubtitleSettings();
   }
 
@@ -608,6 +615,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   void _onOrientationChanged(OrientationParams param) {
     _orientation = param.orientation;
     if (Platform.isIOS && !visible) return;
+    if (controlsLock.value) return;
     final orientation = param.orientation;
     final isFullScreen = this.isFullScreen.value;
     if (checkIsAutoRotate &&
@@ -620,7 +628,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
     switch (orientation) {
       case .portraitUp:
-        if (!_isVertical && controlsLock.value) return;
         if (!horizontalScreen && !_isVertical && isFullScreen) {
           if (!isManualFS) {
             triggerFullScreen(status: false, orientation: orientation);
@@ -630,7 +637,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
       case .portraitDown:
         if (!horizontalScreen) return;
-        if (!_isVertical && controlsLock.value) return;
         portraitDownMode();
       case .landscapeLeft:
         if (!horizontalScreen && !isFullScreen) {
@@ -720,9 +726,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     VoidCallback? onInit,
     Volume? volume,
     bool autoFullScreenFlag = false,
+    SourceRefreshCallback? onSourceRefresh,
   }) async {
     try {
       _processing = true;
+      _cancelScheduledRecover();
+      _needRefreshOnResume = false;
+      // A refresh re-enters here; only a new load may reset the backoff.
+      if (!_refreshingSource) {
+        _resetRecoverBackoff();
+        _lastRefreshAt = null;
+      }
+      _lastValidPosition = seekTo ?? Duration.zero;
       this.isLive = isLive;
       _videoType = videoType ?? VideoType.ugc;
       this.width = width;
@@ -739,6 +754,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       _epid = epid;
       _seasonId = seasonId;
       _pgcType = pgcType;
+      _onInit = onInit;
+      _onSourceRefresh = onSourceRefresh;
+      _sourceExpiresAt = dataSource is FileSource
+          ? null
+          : PlayUrlExpiry.trustedExpiry([
+              dataSource.videoSource,
+              dataSource.audioSource,
+            ]);
+      _stopSourceExpiryTimer();
 
       if (showSeekPreview) {
         _clearPreview();
@@ -765,8 +789,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       updateDuration(duration ?? _videoPlayerController!.state.duration);
       position.value = buffered.value = seekTo?.inSeconds ?? 0;
+      _recoverPosition = position.value;
 
       dataStatus.value = .loaded;
+      _startSourceExpiryTimer();
 
       if (autoFullScreenFlag && autoEnterFullScreen) {
         triggerFullScreen(status: true);
@@ -775,6 +801,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       await _initializePlayer();
       onInit?.call();
     } catch (err, stackTrace) {
+      _stopSourceExpiryTimer();
       dataStatus.value = DataStatus.error;
       if (kDebugMode) {
         debugPrint(stackTrace.toString());
@@ -837,6 +864,288 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  VoidCallback? _onInit;
+  SourceRefreshCallback? _onSourceRefresh;
+  DateTime? _sourceExpiresAt;
+  Timer? _sourceExpiryTimer;
+  DateTime? _backgroundedAt;
+  DateTime? _lastRefreshAt;
+  Duration _lastValidPosition = Duration.zero;
+  bool _refreshingSource = false;
+  bool _needRefreshOnResume = false;
+
+  Timer? _recoverTimer;
+  bool _scheduledForceNewUrl = false;
+
+  int _recoverAttempts = 0;
+  DateTime? _nextAutoRecoverAt;
+  int _recoverPosition = 0;
+
+  /// Automatic retries stop after this many attempts without playback
+  /// progressing (~3.5 min of backoff), until the user retries.
+  static const _maxAutoRecoverAttempts = 8;
+
+  DateTime? _decodeErrorWindowStart;
+  int _decodeErrorCount = 0;
+
+  /// While paused in background, mpv stops reading once its cache is full, so
+  /// a connection dropped by NAT/CDN or frozen by Android's cached apps
+  /// freezer goes unnoticed until the cache drains mid-playback. Past this,
+  /// reconnect on resume instead.
+  static const _staleConnectionAfter = Duration(seconds: 30);
+
+  void _resetRecoverBackoff() {
+    _recoverAttempts = 0;
+    _nextAutoRecoverAt = null;
+  }
+
+  // 3s, 6s, 12s, ... capped at 60s.
+  static Duration _recoverBackoff(int attempts) =>
+      Duration(seconds: min(60, 3 << (min(attempts, 6) - 1)));
+
+  bool get _isSourceExpiredOrNear {
+    final expiresAt = _sourceExpiresAt;
+    if (expiresAt == null) return false;
+    return !DateTime.now().isBefore(
+      expiresAt.subtract(PlayUrlExpiry.expiryMargin),
+    );
+  }
+
+  void _stopSourceExpiryTimer() {
+    _sourceExpiryTimer?.cancel();
+    _sourceExpiryTimer = null;
+  }
+
+  // An established FLV connection isn't re-validated by the CDN, only HLS
+  // keeps refetching its playlist with the URL.
+  bool get _refreshBeforeExpiry =>
+      !isLive || dataSource.videoSource.contains('.m3u8');
+
+  void _startSourceExpiryTimer() {
+    _stopSourceExpiryTimer();
+    final expiresAt = _sourceExpiresAt;
+    if (expiresAt == null || _onSourceRefresh == null) return;
+    if (!_refreshBeforeExpiry) return;
+    _sourceExpiryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_playerCount == 0 ||
+          _refreshingSource ||
+          _processing ||
+          !playerStatus.isPlaying ||
+          _videoPlayerController == null) {
+        return;
+      }
+      if (!DateTime.now().isBefore(
+        expiresAt.subtract(PlayUrlExpiry.refreshAhead),
+      )) {
+        _scheduleRecover(Duration.zero, forceNewUrl: true);
+      }
+    });
+  }
+
+  void onEnterBackground() {
+    _backgroundedAt ??= DateTime.now();
+  }
+
+  void onExitBackground() {
+    final bgAt = _backgroundedAt;
+    _backgroundedAt = null;
+    if (bgAt == null || isFileSource || isPipMode) return;
+    if (_videoPlayerController?.state.playing ?? false) {
+      // Kept playing in background, stream errors were handled as they came.
+      if (_refreshBeforeExpiry && _isSourceExpiredOrNear) {
+        _scheduleRecover(Duration.zero, forceNewUrl: true);
+      }
+    } else if (_isSourceExpiredOrNear ||
+        DateTime.now().difference(bgAt) >= _staleConnectionAfter) {
+      _needRefreshOnResume = true;
+    }
+  }
+
+  /// Reopens the current source, or fetches a new URL when [forceNewUrl] is
+  /// set, the URL is (nearly) expired, or a plain reopen didn't help.
+  ///
+  /// Automatic retries back off exponentially until playback progresses
+  /// again; [userInitiated] retries bypass and reset the backoff.
+  Future<bool> recoverSource({
+    bool forceNewUrl = false,
+    bool userInitiated = false,
+  }) async {
+    if (_playerCount == 0 ||
+        _refreshingSource ||
+        _processing ||
+        dataStatus.value == DataStatus.loading ||
+        _videoPlayerController == null ||
+        isFileSource) {
+      return false;
+    }
+    final now = DateTime.now();
+    if (userInitiated) {
+      _cancelScheduledRecover();
+      _resetRecoverBackoff();
+    } else if (_recoverAttempts >= _maxAutoRecoverAttempts) {
+      return false;
+    } else if (_nextAutoRecoverAt case final next? when now.isBefore(next)) {
+      return false;
+    }
+    _recoverAttempts++;
+    _nextAutoRecoverAt = now.add(_recoverBackoff(_recoverAttempts));
+    _recoverPosition = position.value;
+
+    final didRecentFastRefresh =
+        _lastRefreshAt != null &&
+        now.difference(_lastRefreshAt!) < const Duration(seconds: 25);
+    final shouldForce =
+        isLive || forceNewUrl || _isSourceExpiredOrNear || didRecentFastRefresh;
+    if (shouldForce && _onSourceRefresh != null) {
+      _lastRefreshAt = null;
+      _refreshingSource = true;
+      try {
+        if (await _onSourceRefresh!()) return true;
+      } catch (_) {
+      } finally {
+        _refreshingSource = false;
+      }
+      if (_playerCount == 0) return false;
+      if (_isSourceExpiredOrNear) {
+        // Nothing usable to reopen, and nothing else will trigger a retry.
+        _scheduleRecover(Duration.zero, forceNewUrl: true);
+        return false;
+      }
+    }
+    _lastRefreshAt = now;
+    final future = refreshPlayer();
+    if (future == null) return false;
+    await future;
+    return true;
+  }
+
+  static const _streamBreakFragments = <String>[
+    'Stream ends prematurely',
+    'Seek failed',
+    'URL read error',
+    'Failed to reconnect',
+    'Unexpected offset',
+    'HTTP error ',
+    'Error reading HTTP response',
+    'tcp: ffurl_read returned ',
+    'Failed to open https://',
+    'Can not open external file https://',
+  ];
+
+  /// Bitstream/decoder errors that are harmless in isolation; only a burst of
+  /// them means the stream is corrupt and worth reopening.
+  static const _decodeErrorFragments = <String>[
+    'Invalid NAL unit size',
+    'Error splitting the input into NAL',
+    'missing picture in access unit',
+    'Invalid OBU length',
+    'extension_header_reserved_3bits',
+    'Failed to dequeue output buffer',
+    'Failed to dequeue input buffer',
+  ];
+
+  bool _isStreamBreakEvent(String event) {
+    if (_streamBreakFragments.any(event.contains)) return true;
+    if (!_decodeErrorFragments.any(event.contains)) return false;
+    final now = DateTime.now();
+    final windowStart = _decodeErrorWindowStart;
+    if (windowStart == null ||
+        now.difference(windowStart) > const Duration(seconds: 5)) {
+      _decodeErrorWindowStart = now;
+      _decodeErrorCount = 0;
+    }
+    if (++_decodeErrorCount < 10) return false;
+    _decodeErrorWindowStart = null;
+    return true;
+  }
+
+  void _cancelScheduledRecover() {
+    _recoverTimer?.cancel();
+    _recoverTimer = null;
+    _scheduledForceNewUrl = false;
+  }
+
+  /// Runs an automatic [recoverSource] after [delay], postponed until the
+  /// backoff allows it. Requests made while one is pending are merged into it.
+  ///
+  /// The retry must not be dropped: after a failed reopen mpv stays idle and
+  /// reports nothing further.
+  void _scheduleRecover(Duration delay, {bool forceNewUrl = false}) {
+    _scheduledForceNewUrl |= forceNewUrl;
+    if (_recoverTimer != null) return;
+    if (_recoverAttempts >= _maxAutoRecoverAttempts) {
+      _scheduledForceNewUrl = false;
+      _needRefreshOnResume = true;
+      return;
+    }
+    if (_nextAutoRecoverAt case final next?) {
+      final wait = next.difference(DateTime.now());
+      if (wait > delay) delay = wait;
+    }
+    _recoverTimer = Timer(delay, () {
+      _recoverTimer = null;
+      if (_playerCount == 0 || isFileSource) {
+        _scheduledForceNewUrl = false;
+        return;
+      }
+      if (_nextAutoRecoverAt case final next?
+          when DateTime.now().isBefore(next)) {
+        _scheduleRecover(Duration.zero);
+        return;
+      }
+      final force = _scheduledForceNewUrl;
+      _scheduledForceNewUrl = false;
+      // A running load/recovery cancels or reschedules this itself.
+      if (_refreshingSource || _processing) return;
+      if (isLive ||
+          ((_videoPlayerController?.state.playing ?? false) &&
+              !isSeeking.value)) {
+        unawaited(recoverSource(forceNewUrl: force));
+      } else {
+        _needRefreshOnResume = true;
+      }
+    });
+  }
+
+  /// [fromLog] events come from the raw mpv log rather than [Player.stream]'s
+  /// error stream; they are only used to detect a broken stream.
+  void _handlePlayerError(
+    NativePlayer player,
+    String event, {
+    bool fromLog = false,
+  }) {
+    if (dataSource is FileSource && event.startsWith("Failed to open file")) {
+      return;
+    }
+    if (_isStreamBreakEvent(event)) {
+      if (isLive) {
+        _scheduleRecover(
+          const Duration(milliseconds: 1500),
+          forceNewUrl: true,
+        );
+      } else if (player.state.playing) {
+        _scheduleRecover(const Duration(milliseconds: 1000));
+      } else {
+        _needRefreshOnResume = true;
+      }
+      return;
+    }
+    if (isLive || fromLog) return;
+    if (event.startsWith('Could not open codec')) {
+      SmartDialog.showToast('无法加载解码器, $event，可能会切换至软解');
+    } else if (!onlyPlayAudio.value) {
+      if (event.startsWith("error running") ||
+          event.startsWith("Failed to open .") ||
+          event.startsWith("Cannot open") ||
+          event.startsWith("Can not open")) {
+        return;
+      }
+      if (!kDebugMode) {
+        Utils.reportError('$event\n${player.state.playlist}');
+      }
+    }
+  }
+
   Future<Player> _initPlayer() async {
     assert(_videoPlayerController == null);
     final opt = {
@@ -845,6 +1154,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       'volume':
           (PlatformUtils.isMobile ? Pref.playerVolume : volume.value * 100)
               .toString(),
+      'network-timeout': '10',
     };
     final autosync = Pref.autosync;
     if (autosync != '0') {
@@ -891,6 +1201,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     Volume? volume,
   ) async {
     isBuffering.value = false;
+    _needRefreshOnResume = false;
     _heartDuration = 0;
     danmakuController?.clear();
 
@@ -954,9 +1265,27 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       return null;
     }
     if (_videoPlayerController case final ctr? when (ctr.current.isNotEmpty)) {
+      _cancelScheduledRecover();
+      _needRefreshOnResume = false;
       var media = ctr.current.last;
-      if (!isLive) media = media.copyWith(start: ctr.state.position);
-      return ctr.open(media, play: true);
+      if (!isLive) {
+        var pos = ctr.state.position;
+        if (pos == Duration.zero) {
+          pos = _lastValidPosition > Duration.zero
+              ? _lastValidPosition
+              : (media.start ?? Duration(seconds: position.value));
+        } else {
+          _lastValidPosition = pos;
+        }
+        if (pos > Duration.zero) {
+          media = media.copyWith(start: pos);
+        }
+      }
+      _refreshingSource = true;
+      return ctr.open(media, play: true).whenComplete(() {
+        _refreshingSource = false;
+        _onInit?.call();
+      });
     }
     return null;
   }
@@ -1023,6 +1352,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       /// playing
       stream.playing.listen((bool playing) {
         if (playing) {
+          if (_needRefreshOnResume && !_refreshingSource && !_processing) {
+            _needRefreshOnResume = false;
+            _scheduleRecover(
+              Duration.zero,
+              forceNewUrl: _isSourceExpiredOrNear,
+            );
+          }
           playerStatus = .playing;
           _stopWakeLockTimer();
           _updatePlaybackState();
@@ -1074,7 +1410,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       /// position
       stream.position.listen((Duration position) {
+        if (position == Duration.zero &&
+            (_processing || _refreshingSource) &&
+            _lastValidPosition > Duration.zero) {
+          return;
+        }
+        if (position > Duration.zero) {
+          _lastValidPosition = position;
+        }
         final posInSeconds = position.inSeconds;
+        if (_recoverAttempts > 0 && posInSeconds - _recoverPosition >= 30) {
+          _resetRecoverBackoff();
+        }
 
         if (posInSeconds != this.position.value) {
           if (posInSeconds == 0 && playerStatus.isPlaying) {
@@ -1091,6 +1438,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
       }),
       stream.duration.listen((Duration duration) {
+        if (duration == Duration.zero &&
+            (_processing || _refreshingSource) &&
+            this.duration.value > 0) {
+          return;
+        }
         updateDuration(duration);
         _updateIOSPip();
       }),
@@ -1108,71 +1460,31 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           _updatePlaybackState();
         }
       }),
-      if (kDebugMode)
-        stream.log.listen(((PlayerLog log) {
-          if (log.level == 'error' || log.level == 'fatal') {
+      stream.log.listen((PlayerLog log) {
+        if (log.level == 'error' || log.level == 'fatal') {
+          if (kDebugMode) {
             Utils.reportError(
               '${log.level}: ${log.prefix}: ${log.text}\n${player.state.playlist}',
               null,
             );
-          } else {
-            debugPrint(log.toString());
           }
-        })),
-      stream.error.listen((String event) {
-        if (dataSource is FileSource &&
-            event.startsWith("Failed to open file")) {
-          return;
-        }
-        if (isLive) {
-          if (event.startsWith('tcp: ffurl_read returned ') ||
-              event.startsWith("Failed to open https://") ||
-              event.startsWith("Can not open external file https://")) {
-            Timer(const Duration(milliseconds: 3000), refreshPlayer);
+          // media_kit already forwards these to `stream.error`.
+          const errorPrefixes = {
+            'file',
+            'ffmpeg',
+            'vd',
+            'ad',
+            'cplayer',
+            'stream',
+          };
+          if (log.level != 'error' || !errorPrefixes.contains(log.prefix)) {
+            _handlePlayerError(player, log.text, fromLog: true);
           }
-          return;
-        }
-        if (event.startsWith("Failed to open https://") ||
-            event.startsWith("Can not open external file https://") ||
-            //tcp: ffurl_read returned 0xdfb9b0bb
-            //tcp: ffurl_read returned 0xffffff99
-            event.startsWith('tcp: ffurl_read returned ')) {
-          EasyThrottle.throttle(
-            'controllerStream.error.listen',
-            const Duration(milliseconds: 10000),
-            () {
-              Timer(const Duration(milliseconds: 3000), () {
-                // if (kDebugMode) {
-                //   debugPrint("isBuffering.value: ${isBuffering.value}");
-                // }
-                // if (kDebugMode) {
-                //   debugPrint("_buffered.value: ${_buffered.value}");
-                // }
-                if (isBuffering.value && buffered.value == 0) {
-                  SmartDialog.showToast(
-                    '视频链接打开失败，重试中',
-                    displayTime: const Duration(milliseconds: 500),
-                  );
-                  refreshPlayer();
-                }
-              });
-            },
-          );
-        } else if (event.startsWith('Could not open codec')) {
-          SmartDialog.showToast('无法加载解码器, $event，可能会切换至软解');
-        } else if (!onlyPlayAudio.value) {
-          if (event.startsWith("error running") ||
-              event.startsWith("Failed to open .") ||
-              event.startsWith("Cannot open") ||
-              event.startsWith("Can not open")) {
-            return;
-          }
-          if (!kDebugMode) {
-            Utils.reportError('$event\n${player.state.playlist}');
-          }
-          // SmartDialog.showToast('视频加载错误, $event');
+        } else if (kDebugMode) {
+          debugPrint(log.toString());
         }
       }),
+      stream.error.listen((String event) => _handlePlayerError(player, event)),
     ];
   }
 
@@ -1212,6 +1524,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (position < Duration.zero) {
       position = Duration.zero;
     }
+    _lastValidPosition = position;
     _heartDuration = position.inSeconds;
 
     if (duration.value != 0) {
@@ -1255,6 +1568,19 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     // repeat为true，将从头播放
     if (repeat) {
       await seekTo(Duration.zero, isSeek: false);
+      _needRefreshOnResume = false;
+    } else if (!isFileSource &&
+        (_needRefreshOnResume || _isSourceExpiredOrNear)) {
+      _needRefreshOnResume = false;
+      final recovered = await recoverSource(
+        forceNewUrl: _isSourceExpiredOrNear,
+        userInitiated: true,
+      );
+      if (recovered) {
+        audioSessionHandler?.setActive(true);
+        playerStatus = .playing;
+        return;
+      }
     }
 
     await _videoPlayerController?.play();
@@ -1406,10 +1732,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   // 双击播放、暂停
   Future<void> onDoubleTapCenter() async {
     if (!isLive && isCompleted) {
-      await videoPlayerController!.seek(Duration.zero);
-      videoPlayerController!.play();
+      await play(repeat: true, hideControls: false);
+    } else if (videoPlayerController!.state.playing) {
+      await pause();
     } else {
-      videoPlayerController!.playOrPause();
+      await play(hideControls: false);
     }
   }
 
@@ -1672,6 +1999,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     _playerCount = 0;
+    _cancelScheduledRecover();
+    _onInit = null;
+    _onSourceRefresh = null;
+    _sourceExpiresAt = null;
+    _stopSourceExpiryTimer();
+    _backgroundedAt = null;
+    _lastRefreshAt = null;
+    _resetRecoverBackoff();
+    _lastValidPosition = Duration.zero;
+    _refreshingSource = false;
+    _needRefreshOnResume = false;
     if (removeSafeArea) {
       showSystemBar();
     }

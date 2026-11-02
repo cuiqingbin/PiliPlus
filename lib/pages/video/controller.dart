@@ -48,6 +48,7 @@ import 'package:PiliPlus/pages/video/send_danmaku/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
@@ -59,6 +60,7 @@ import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/play_url_expiry.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -711,6 +713,17 @@ class VideoDetailController extends GetxController
     playerInit();
   }
 
+  Future<void>? _initPlayerAfterQuery(
+    bool autoFullScreenFlag,
+    bool? autoplay,
+  ) {
+    if (autoplay == null) return initPlayerIfNeeded(autoFullScreenFlag);
+    return playerInit(
+      autoplay: autoplay,
+      autoFullScreenFlag: autoFullScreenFlag && autoplay,
+    );
+  }
+
   Future<void>? initPlayerIfNeeded(bool autoFullScreenFlag) {
     if (_autoPlay.value ||
         (plPlayerController.preInitPlayer && !plPlayerController.processing) &&
@@ -724,10 +737,80 @@ class VideoDetailController extends GetxController
     return null;
   }
 
+  /// Whether [videoUrl]/[audioUrl]'s expiry is consistent with the device
+  /// clock, checked when the URLs are fetched.
+  bool _playUrlExpiryTrusted = true;
+
+  void _checkPlayUrlExpiryTrust() {
+    _playUrlExpiryTrusted = !PlayUrlExpiry.isExpiredOrNear(
+      [videoUrl, audioUrl],
+      margin: PlayUrlExpiry.minUsableLifetime,
+    );
+  }
+
+  bool get playUrlExpired =>
+      _playUrlExpiryTrusted &&
+      PlayUrlExpiry.isExpiredOrNear(
+        [videoUrl, audioUrl],
+        margin: PlayUrlExpiry.minUsableLifetime,
+      );
+
+  void _savePlayerPosition() {
+    if (plPlayerController.cid != cid.value) return;
+    final pos = plPlayerController.videoPlayerController?.state.position;
+    if (pos != null && pos > Duration.zero) {
+      playedTime = pos;
+    } else if (plPlayerController.position.value > 0) {
+      playedTime = Duration(seconds: plPlayerController.position.value);
+    }
+  }
+
+  /// Fetches new play URLs for the current video, keeping the codec, and
+  /// re-initialises the player. [silent] keeps the current player (and UI)
+  /// untouched when the request fails.
+  Future<bool> _requeryPlayUrl({
+    required bool autoplay,
+    bool autoFullScreenFlag = false,
+    bool silent = false,
+  }) async {
+    if (isQuerying) return false;
+    isQuerying = true;
+    try {
+      return await _queryVideoUrl(
+        true,
+        autoFullScreenFlag,
+        silent: silent,
+        keepCodec: true,
+        autoplay: autoplay,
+      );
+    } finally {
+      isQuerying = false;
+    }
+  }
+
+  Future<bool> _refreshVideoSource() async {
+    if (isClosed || isFileSource || plPlayerController.cid != cid.value) {
+      return false;
+    }
+    _savePlayerPosition();
+    final ok = await _requeryPlayUrl(autoplay: true, silent: true);
+    return ok &&
+        !isClosed &&
+        plPlayerController.dataStatus.value == DataStatus.loaded;
+  }
+
   Future<void> playerInit({
     bool? autoplay,
     bool autoFullScreenFlag = false,
   }) async {
+    if (!isFileSource && playUrlExpired) {
+      _savePlayerPosition();
+      await _requeryPlayUrl(
+        autoplay: autoplay ?? _autoPlay.value,
+        autoFullScreenFlag: autoFullScreenFlag,
+      );
+      return;
+    }
     Duration? seek = defaultST ?? playedTime;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
@@ -764,6 +847,7 @@ class VideoDetailController extends GetxController
       height: firstVideo.height,
       volume: volume,
       autoFullScreenFlag: autoFullScreenFlag,
+      onSourceRefresh: _refreshVideoSource,
     );
 
     if (isClosed) return;
@@ -844,8 +928,17 @@ class VideoDetailController extends GetxController
     }
   }
 
+  /// Returns whether play URLs were obtained. [autoplay] forces initialising
+  /// the player; [keepCodec] retains the current codec instead of
+  /// re-applying [preferCodecs].
   @pragma('vm:prefer-inline')
-  Future<void> _queryVideoUrl(bool fromReset, bool autoFullScreenFlag) async {
+  Future<bool> _queryVideoUrl(
+    bool fromReset,
+    bool autoFullScreenFlag, {
+    bool silent = false,
+    bool keepCodec = false,
+    bool? autoplay,
+  }) async {
     if (plPlayerController.enableSponsorBlock && isBlock && !fromReset) {
       querySponsorBlock(bvid: bvid, cid: cid.value);
     }
@@ -864,6 +957,9 @@ class VideoDetailController extends GetxController
     final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
 
     if (result case Success(:final response)) {
+      if (silent && response.dash == null && response.durl == null) {
+        return false;
+      }
       data = response;
       if (data.dash != null) await _supplementVideoQualities();
 
@@ -888,7 +984,7 @@ class VideoDetailController extends GetxController
         }
       }
 
-      if (data.acceptDesc?.contains('试看') == true) {
+      if (!silent && data.acceptDesc?.contains('试看') == true) {
         SmartDialog.showToast(
           '该视频为专属视频，仅提供试看',
           displayTime: const Duration(seconds: 3),
@@ -922,8 +1018,9 @@ class VideoDetailController extends GetxController
           _setVideoHeight();
           currentDecodeFormats = VideoDecodeFormatType.AVC;
           currentVideoQa.value = videoQuality;
-          await initPlayerIfNeeded(autoFullScreenFlag);
-          return;
+          _checkPlayUrlExpiryTrust();
+          await _initPlayerAfterQuery(autoFullScreenFlag, autoplay);
+          return true;
         } else {
           SmartDialog.showToast('视频资源不存在');
           _autoPlay.value = false;
@@ -931,7 +1028,7 @@ class VideoDetailController extends GetxController
           if (plPlayerController.isFullScreen.value) {
             plPlayerController.triggerFullScreen(status: false);
           }
-          return;
+          return false;
         }
       }
 
@@ -944,6 +1041,10 @@ class VideoDetailController extends GetxController
       final supportFormats = data.supportFormats!;
 
       // 根据画质选编码格式
+      final codecPreference = VideoUtils.preferCurrentCodec(
+        keepCodec && videoUrl != null ? currentDecodeFormats : null,
+        preferCodecs,
+      );
       currentDecodeFormats = VideoUtils.selectCodec(
         supportFormats
             .firstWhere(
@@ -951,7 +1052,7 @@ class VideoDetailController extends GetxController
               orElse: () => supportFormats.first,
             )
             .codecs!,
-        preferCodecs,
+        codecPreference,
       );
 
       /// 取出符合当前画质的videoList
@@ -990,14 +1091,18 @@ class VideoDetailController extends GetxController
       } else {
         audioUrl = '';
       }
-      await initPlayerIfNeeded(autoFullScreenFlag);
+      _checkPlayUrlExpiryTrust();
+      await _initPlayerAfterQuery(autoFullScreenFlag, autoplay);
+      return true;
     } else {
+      if (silent) return false;
       _autoPlay.value = false;
       videoState.value = false;
       if (plPlayerController.isFullScreen.value) {
         plPlayerController.triggerFullScreen(status: false);
       }
       result.toast();
+      return false;
     }
   }
 
@@ -1561,6 +1666,8 @@ class VideoDetailController extends GetxController
               Get.back();
               this.videoUrl = videoUrl;
               this.audioUrl = audioUrl;
+              // Play what the user entered, even if it looks expired.
+              _playUrlExpiryTrusted = false;
               playerInit();
             },
             child: const Text('确定'),
