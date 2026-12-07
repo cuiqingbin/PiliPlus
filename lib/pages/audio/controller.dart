@@ -136,13 +136,13 @@ class AudioController extends GetxController
     if (duck) {
       if (_preDuckVolume != null) return;
       final current = PlatformUtils.isDesktop
-          ? desktopVolume.value * 100
-          : double.tryParse(player.getProperty('volume')) ?? Pref.playerVolume;
+          ? desktopVolume.value
+          : Pref.playerVolume / 100;
       _preDuckVolume = current;
-      player.setVolume(current * 0.5);
+      setVolumeCapped(player, current * 0.5);
     } else if (_preDuckVolume case final prev?) {
       _preDuckVolume = null;
-      player.setVolume(prev);
+      setVolumeCapped(player, prev);
     }
   }
 
@@ -161,18 +161,20 @@ class AudioController extends GetxController
     }
     desktopVolume.value = volume;
     if (_preDuckVolume != null) {
-      _preDuckVolume = volume * 100;
-      player?.setVolume(volume * 50);
+      _preDuckVolume = volume;
+      setVolumeCapped(player, volume * 0.5);
     } else {
-      player?.setVolume(volume * 100);
+      setVolumeCapped(player, volume);
     }
   }
 
   void syncVolume([_]) {
     final volume = desktopVolume.value;
-    PlPlayerController.instance
-      ?..volume.value = volume
-      ..videoPlayerController?.setVolume(volume * 100);
+    if (PlPlayerController.instance case final pl?) {
+      pl
+        ..volume.value = volume
+        ..setVolumeCapped(pl.videoPlayerController, volume);
+    }
     GStorage.setting.put(SettingBoxKey.desktopVolume, volume.toPrecision(3));
   }
 
@@ -434,9 +436,6 @@ class AudioController extends GetxController
         configuration: PlayerConfiguration(
           options: {
             if (Platform.isAndroid) 'ao': Pref.audioOutput,
-            'volume': PlatformUtils.isDesktop
-                ? (desktopVolume.value * 100).toString()
-                : Pref.playerVolume.toString(),
             'network-timeout': '10',
             ...Pref.initBuffer(),
           },
@@ -447,6 +446,11 @@ class AudioController extends GetxController
         return;
       }
       player = createdPlayer;
+      // >100% 的音量走 af 增益+限幅，避免直接放大 mpv volume 导致削波
+      await setVolumeCapped(
+        createdPlayer,
+        PlatformUtils.isDesktop ? desktopVolume.value : Pref.playerVolume / 100,
+      );
       final stream = createdPlayer.stream;
       _subscriptions = [
         stream.position.listen((position) {

@@ -49,6 +49,22 @@ abstract final class ReplyGrpc {
     required Mode mode,
     required String? offset,
     required Int64? cursorNext,
+  }) => _mainList(
+    type: type,
+    oid: oid,
+    mode: mode,
+    offset: offset,
+    cursorNext: cursorNext,
+    emptyPageDepth: 0,
+  );
+
+  static Future<LoadingState<MainListReply>> _mainList({
+    required int type,
+    required int oid,
+    required Mode mode,
+    required String? offset,
+    required Int64? cursorNext,
+    required int emptyPageDepth,
   }) async {
     final res = await GrpcReq.request(
       GrpcUrl.mainList,
@@ -79,6 +95,25 @@ abstract final class ReplyGrpc {
           }
           return hasMatch;
         });
+      }
+
+      if (response.replies.isEmpty &&
+          !response.hasUpTop() &&
+          !response.cursor.isEnd &&
+          emptyPageDepth < 5) {
+        final next = response.cursor.next;
+        final nextOffset = response.paginationReply.nextOffset;
+        if (next != cursorNext &&
+            (next != Int64.ZERO || nextOffset.isNotEmpty)) {
+          return _mainList(
+            type: type,
+            oid: oid,
+            mode: mode,
+            offset: nextOffset.isNotEmpty ? nextOffset : offset,
+            cursorNext: next,
+            emptyPageDepth: emptyPageDepth + 1,
+          );
+        }
       }
     }
     return res;

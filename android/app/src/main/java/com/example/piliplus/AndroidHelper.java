@@ -333,6 +333,10 @@ public final class AndroidHelper {
         }
     }
 
+    public static String manufacturer() {
+        return Build.MANUFACTURER;
+    }
+
     public static final class ToDart {
         public static volatile Runnable onUserLeaveHint;
         public static Runnable onConfigurationChanged;

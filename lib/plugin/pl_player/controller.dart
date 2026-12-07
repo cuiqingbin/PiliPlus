@@ -633,21 +633,22 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       if (_isDucked) return;
       _isDucked = true;
       final currentVol =
-          double.tryParse(player.getProperty('volume')) ??
-          (PlatformUtils.isMobile ? Pref.playerVolume : volume.value * 100);
+          PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value;
       _preDuckVolume = currentVol;
       if (!isMuted) {
-        unawaited(player.setVolume(currentVol * 0.5));
+        final fut = setVolumeCapped(player, currentVol * 0.5);
+        if (fut != null) unawaited(fut);
       }
     } else {
       if (!_isDucked) return;
       _isDucked = false;
       final restoreVol =
           _preDuckVolume ??
-          (PlatformUtils.isMobile ? Pref.playerVolume : volume.value * 100);
+          (PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value);
       _preDuckVolume = null;
       if (!isMuted) {
-        unawaited(player.setVolume(restoreVol));
+        final fut = setVolumeCapped(player, restoreVol);
+        if (fut != null) unawaited(fut);
       }
     }
   }
@@ -1370,9 +1371,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     final opt = {
       'video-sync': Pref.videoSync,
       if (Platform.isAndroid) 'ao': Pref.audioOutput,
-      'volume':
-          (PlatformUtils.isMobile ? Pref.playerVolume : volume.value * 100)
-              .toString(),
       'network-timeout': '10',
     };
     final autosync = Pref.autosync;
@@ -1391,6 +1389,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       await player.dispose();
       return null;
     }
+
+    // >100% 的音量走 af 增益+限幅，避免直接放大 mpv volume 导致削波
+    await setVolumeCapped(
+      player,
+      PlatformUtils.isMobile ? Pref.playerVolume / 100 : volume.value,
+    );
 
     assert(_videoController == null);
 
@@ -1922,17 +1926,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       try {
         if (PlatformUtils.isDesktop) {
           if (_isDucked) {
-            _preDuckVolume = volume * 100;
-            await _videoPlayerController?.setVolume(volume * 50);
+            _preDuckVolume = volume;
+            await setVolumeCapped(_videoPlayerController, volume * 0.5);
           } else {
-            await _videoPlayerController?.setVolume(volume * 100);
+            await setVolumeCapped(_videoPlayerController, volume);
           }
         } else {
           FlutterVolumeController.updateShowSystemUI(false);
           await FlutterVolumeController.setVolume(volume);
           if (wasMuted) {
-            await _videoPlayerController?.setVolume(
-              _isDucked ? Pref.playerVolume * 0.5 : Pref.playerVolume,
+            await setVolumeCapped(
+              _videoPlayerController,
+              _isDucked ? Pref.playerVolume / 200 : Pref.playerVolume / 100,
             );
           }
         }

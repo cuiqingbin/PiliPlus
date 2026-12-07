@@ -1072,6 +1072,16 @@ class VideoDetailController extends GetxController
         }
       }
 
+      final dashVideos = data.dash!.video;
+      if (dashVideos == null || dashVideos.isEmpty) {
+        Utils.reportError(
+          'null or empty dash video:\n'
+          'bvid: $bvid, cid: $cid, seasonId: $seasonId, epId: $epId, '
+          'videoType: $_actualVideoType',
+        );
+        return false;
+      }
+
       // if (kDebugMode) debugPrint("allVideosList:${allVideosList}");
       final cacheVideoQa = plPlayerController.cacheVideoQa!;
       final targetVideoQa = data.findAvailableVideoQuality(cacheVideoQa);
@@ -1096,14 +1106,17 @@ class VideoDetailController extends GetxController
       );
 
       /// 取出符合当前画质的videoList
-      final videosList = data.dash!.video!
+      final videosList = dashVideos
           .where((e) => e.quality.code == targetVideoQa)
           .toList();
+      final candidateVideos = videosList.isNotEmpty ? videosList : dashVideos;
 
       /// 取出符合当前解码格式的videoItem
-      firstVideo = videosList.firstWhere(
-        (e) => currentDecodeFormats.codes.any(e.codecs!.startsWith),
-        orElse: () => videosList.first,
+      firstVideo = candidateVideos.firstWhere(
+        (e) =>
+            e.codecs != null &&
+            currentDecodeFormats.codes.any(e.codecs!.startsWith),
+        orElse: () => candidateVideos.first,
       );
       _setVideoHeight();
 
