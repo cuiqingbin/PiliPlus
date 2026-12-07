@@ -21,6 +21,7 @@ import 'package:PiliPlus/pages/pgc/widgets/pgc_card_v_timeline.dart';
 import 'package:PiliPlus/pages/pgc_index/controller.dart';
 import 'package:PiliPlus/pages/pgc_index/view.dart';
 import 'package:PiliPlus/pages/pgc_index/widgets/pgc_card_v_pgc_index.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,9 @@ class PgcPage extends StatefulWidget {
 
 class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   late final PgcController controller;
+  TextScaler? _textScaler;
+  late TextScaler textScaler;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
 
   @override
   void initState() {
@@ -50,6 +54,22 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final newTextScaler = MediaQuery.textScalerOf(context);
+    if (_textScaler != newTextScaler) {
+      _textScaler = textScaler = newTextScaler;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
+        childAspectRatio: 0.75,
+        mainAxisExtent: textScaler.scale(50),
+      );
+    }
+  }
+
+  @override
   bool get wantKeepAlive => true;
 
   @override
@@ -57,30 +77,32 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
     super.build(context);
     final ThemeData theme = Theme.of(context);
     final nested = HomeNestedScope.of(context);
-    return refreshIndicator(
-      onRefresh: controller.onRefresh,
-      isClampingScrollPhysics: nested,
-      child: CustomScrollView(
-        controller: HomeNestedScope.controllerFor(
-          context,
-          controller.scrollController,
-        ),
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          _buildFollow(theme),
-          if (controller.showPgcTimeline)
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height:
-                    Grid.smallCardWidth / 2 / 0.75 +
-                    MediaQuery.textScalerOf(context).scale(96),
-                child: Obx(
-                  () => _buildTimeline(theme, controller.timelineState.value),
+    return ColoredBox(
+      color: theme.isDark ? theme.colorScheme.surface : Style.feedBackground,
+      child: refreshIndicator(
+        onRefresh: controller.onRefresh,
+        isClampingScrollPhysics: nested,
+        child: CustomScrollView(
+          controller: HomeNestedScope.controllerFor(
+            context,
+            controller.scrollController,
+          ),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            _buildFollow(theme),
+            if (controller.showPgcTimeline)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height:
+                      Grid.smallCardWidth / 2 / 0.75 + textScaler.scale(96),
+                  child: Obx(
+                    () => _buildTimeline(theme, controller.timelineState.value),
+                  ),
                 ),
               ),
-            ),
-          ..._buildRcmd(theme),
-        ],
+            ..._buildRcmd(theme),
+          ],
+        ),
       ),
     );
   }
@@ -219,8 +241,13 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
         right: Style.safeSpace,
         bottom: 100,
       ),
-      sliver: Obx(
-        () => _buildRcmdBody(controller.loadingState.value),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          Obx(
+            () => _buildRcmdBody(controller.loadingState.value),
+          ),
+          controller.buildLoadMoreFooter(),
+        ],
       ),
     ),
   ];
@@ -306,17 +333,11 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
     ),
   );
 
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth * 0.6,
-    childAspectRatio: 0.75,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(50),
-  );
-
   Widget _buildRcmdBody(LoadingState<List<PgcIndexItem>?> loadingState) {
     return switch (loadingState) {
-      Loading() => const SliverToBoxAdapter(),
+      Loading() => const SliverToBoxAdapter(
+        child: SizedBox(height: 200, child: m3eLoading),
+      ),
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
@@ -345,8 +366,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                 _buildFollowTitle(theme),
                 SizedBox(
                   height:
-                      Grid.smallCardWidth / 2 / 0.75 +
-                      MediaQuery.textScalerOf(context).scale(50),
+                      Grid.smallCardWidth / 2 / 0.75 + textScaler.scale(50),
                   child: Obx(
                     () => _buildFollowBody(controller.followState.value),
                   ),
@@ -430,12 +450,30 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                   '还没有${widget.tabType == HomeTabType.bangumi ? '追番' : '追剧'}',
                 ),
               ),
-      Error(:final errMsg) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        alignment: Alignment.center,
-        child: Text(
-          errMsg ?? '',
-          textAlign: TextAlign.center,
+      Error(:final errMsg) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Text(
+                errMsg ?? '加载失败',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+              FilledButton.tonal(
+                onPressed: () => controller
+                  ..followState.value = LoadingState.loading()
+                  ..followPage = 1
+                  ..followEnd = false
+                  ..queryPgcFollow(),
+                style: Style.buttonStyle,
+                child: const Text('点击重试'),
+              ),
+            ],
+          ),
         ),
       ),
     };

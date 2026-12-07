@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models_new/sub/sub/list.dart';
@@ -19,9 +20,9 @@ class MineSubItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final heroTag = Utils.makeHeroTag(item.id);
     final label = item.type2Label;
-    return GestureDetector(
+    return InkWell(
+      borderRadius: Style.mdRadius,
       onTap: () => onPushSub(label, heroTag, item)?.whenComplete(onPop),
-      behavior: .opaque,
       child: Column(
         crossAxisAlignment: .start,
         children: [

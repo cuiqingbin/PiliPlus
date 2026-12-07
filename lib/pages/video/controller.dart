@@ -561,7 +561,9 @@ class VideoDetailController extends GetxController
 
   @override
   Widget buildItem(Object item, Animation<double> animation) {
-    final theme = ThemeUtils.theme;
+    final theme = plPlayerController.darkVideoPage
+        ? ThemeUtils.darkTheme
+        : ThemeUtils.theme;
     return Align(
       alignment: Alignment.centerLeft,
       child: SlideTransition(
@@ -717,14 +719,20 @@ class VideoDetailController extends GetxController
     bool autoFullScreenFlag,
     bool? autoplay,
   ) {
-    if (autoplay == null) return initPlayerIfNeeded(autoFullScreenFlag);
+    if (autoplay == null) {
+      return initPlayerIfNeeded(autoFullScreenFlag, skipExpiryCheck: true);
+    }
     return playerInit(
       autoplay: autoplay,
       autoFullScreenFlag: autoFullScreenFlag && autoplay,
+      skipExpiryCheck: true,
     );
   }
 
-  Future<void>? initPlayerIfNeeded(bool autoFullScreenFlag) {
+  Future<void>? initPlayerIfNeeded(
+    bool autoFullScreenFlag, {
+    bool skipExpiryCheck = false,
+  }) {
     if (_autoPlay.value ||
         (plPlayerController.preInitPlayer && !plPlayerController.processing) &&
             (isFileSource
@@ -732,6 +740,7 @@ class VideoDetailController extends GetxController
                 : videoPlayerKey.currentState?.mounted == true)) {
       return playerInit(
         autoFullScreenFlag: autoFullScreenFlag && _autoPlay.value,
+        skipExpiryCheck: skipExpiryCheck,
       );
     }
     return null;
@@ -762,6 +771,8 @@ class VideoDetailController extends GetxController
       playedTime = pos;
     } else if (plPlayerController.position.value > 0) {
       playedTime = Duration(seconds: plPlayerController.position.value);
+    } else if (plPlayerController.lastValidPosition > Duration.zero) {
+      playedTime = plPlayerController.lastValidPosition;
     }
   }
 
@@ -788,6 +799,8 @@ class VideoDetailController extends GetxController
     }
   }
 
+  SourceRefreshCallback get refreshVideoSource => _refreshVideoSource;
+
   Future<bool> _refreshVideoSource() async {
     if (isClosed || isFileSource || plPlayerController.cid != cid.value) {
       return false;
@@ -799,11 +812,32 @@ class VideoDetailController extends GetxController
         plPlayerController.dataStatus.value == DataStatus.loaded;
   }
 
+  void restorePlayer({required bool autoplay}) {
+    if (isClosed) return;
+    plPlayerController.updateCallbacks(
+      onInit: () {
+        videoState.value = true;
+        setSubtitle(vttSubtitlesIndex.value);
+      },
+      onSourceRefresh: _refreshVideoSource,
+    );
+    videoState.value = true;
+    if (plPlayerController.enableBlock) {
+      initSkip();
+    }
+    if (autoplay && !plPlayerController.playerStatus.isPlaying) {
+      plPlayerController.play();
+    } else {
+      plPlayerController.enableAutoEnterPipIfNeeded();
+    }
+  }
+
   Future<void> playerInit({
     bool? autoplay,
     bool autoFullScreenFlag = false,
+    bool skipExpiryCheck = false,
   }) async {
-    if (!isFileSource && playUrlExpired) {
+    if (!skipExpiryCheck && !isFileSource && playUrlExpired) {
       _savePlayerPosition();
       await _requeryPlayUrl(
         autoplay: autoplay ?? _autoPlay.value,
@@ -901,6 +935,7 @@ class VideoDetailController extends GetxController
     final quality = data.missingVideoQualityBelowHighest;
     if (quality == -1) return;
     final result = await _getVideoUrl(quality);
+    if (isClosed) return;
     if (result case Success(:final response)) {
       data.dash!.video!.merge(response.dash?.video);
     }
@@ -944,6 +979,7 @@ class VideoDetailController extends GetxController
     }
     if (plPlayerController.cacheVideoQa == null) {
       final isWiFi = await ConnectivityUtils.isWiFi;
+      if (isClosed) return false;
       plPlayerController
         ..cacheVideoQa = isWiFi
             ? Pref.defaultVideoQa
@@ -955,13 +991,17 @@ class VideoDetailController extends GetxController
     }
 
     final result = await _getVideoUrl(VideoQuality.hdrVivid.code);
+    if (isClosed) return false;
 
     if (result case Success(:final response)) {
       if (silent && response.dash == null && response.durl == null) {
         return false;
       }
       data = response;
-      if (data.dash != null) await _supplementVideoQualities();
+      if (data.dash != null) {
+        await _supplementVideoQualities();
+        if (isClosed) return false;
+      }
 
       languages.value = data.language?.items;
       currLang.value = data.curLanguage;
@@ -1151,13 +1191,22 @@ class VideoDetailController extends GetxController
 
   // 设定字幕轨道
   Future<void> setSubtitle(int index) async {
+    final reqCid = cid.value;
     if (index <= 0) {
       await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
+      if (isClosed || cid.value != reqCid) return;
       vttSubtitlesIndex.value = index;
       return;
     }
 
+    if (index > subtitles.length) {
+      return;
+    }
+
     Future<void> setSub(({bool isData, String id}) subtitle) async {
+      if (isClosed || cid.value != reqCid || index > subtitles.length) {
+        return;
+      }
       final sub = subtitles[index - 1];
 
       String subUri = subtitle.id;
@@ -1167,15 +1216,21 @@ class VideoDetailController extends GetxController
       await plPlayerController.videoPlayerController?.setSubtitleTrack(
         SubtitleTrack(subUri, sub.lanDoc, sub.lan, uri: true),
       );
+      if (isClosed || cid.value != reqCid) return;
       vttSubtitlesIndex.value = index;
     }
 
     var subtitle = vttSubtitles[index - 1];
     if (subtitle == null) {
-      final result = await VideoHttp.getSubtitles(
-        subtitles[index - 1].subtitleUrl!,
-      );
-      if (!isClosed && result != null) {
+      final subUrl = subtitles[index - 1].subtitleUrl;
+      if (subUrl == null) {
+        return;
+      }
+      final result = await VideoHttp.getSubtitles(subUrl);
+      if (isClosed || cid.value != reqCid || index > subtitles.length) {
+        return;
+      }
+      if (result != null) {
         subtitle = (isData: true, id: result);
         vttSubtitles[index - 1] = subtitle;
       } else {
@@ -1201,6 +1256,7 @@ class VideoDetailController extends GetxController
           'edge_id': ?edgeId,
         },
       );
+      if (isClosed) return;
       if (res.data['code'] == 0) {
         steinEdgeInfo = EdgeInfoData.fromJson(res.data['data']);
       } else {
@@ -1216,6 +1272,7 @@ class VideoDetailController extends GetxController
   late bool continuePlayingPart = Pref.continuePlayingPart;
 
   Future<void> _queryPlayInfo() async {
+    final reqCid = cid.value;
     vttSubtitles.clear();
     vttSubtitlesIndex.value = 0;
     if (plPlayerController.showViewPoints) {
@@ -1223,10 +1280,11 @@ class VideoDetailController extends GetxController
     }
     final res = await VideoHttp.playInfo(
       bvid: bvid,
-      cid: cid.value,
+      cid: reqCid,
       seasonId: seasonId,
       epId: epId,
     );
+    if (isClosed || cid.value != reqCid) return;
     if (res case Success(:final response)) {
       // interactive video
       if (isUgc && graphVersion == null) {
@@ -1273,13 +1331,14 @@ class VideoDetailController extends GetxController
       }
 
       if (response.subtitle?.subtitles case final sub? when (sub.isNotEmpty)) {
-        _setSubtitle(sub);
+        await _setSubtitle(sub, reqCid);
       } else if (!Accounts.main.isLogin) {
-        final res = await DmGrpc.dmView(aid, cid.value);
+        final res = await DmGrpc.dmView(aid, reqCid);
+        if (isClosed || cid.value != reqCid) return;
         if (res case Success(:final response)) {
           if (response.hasSubtitle() &&
               response.subtitle.subtitles.isNotEmpty) {
-            _setSubtitle(
+            await _setSubtitle(
               response.subtitle.subtitles
                   .map(
                     (i) => Subtitle(
@@ -1294,6 +1353,7 @@ class VideoDetailController extends GetxController
                   )
                   .toList()
                 ..sort(),
+              reqCid,
             );
           }
         } else {
@@ -1303,7 +1363,8 @@ class VideoDetailController extends GetxController
     }
   }
 
-  Future<void> _setSubtitle(List<Subtitle> sub) async {
+  Future<void> _setSubtitle(List<Subtitle> sub, int reqCid) async {
+    if (isClosed || cid.value != reqCid) return;
     subtitles.value = sub;
     final idx = switch (Pref.subtitlePreferenceV2) {
       .off => 0,
@@ -1316,6 +1377,7 @@ class VideoDetailController extends GetxController
             ? 1
             : 0,
     };
+    if (isClosed || cid.value != reqCid) return;
     await setSubtitle(idx);
   }
 
@@ -1424,6 +1486,7 @@ class VideoDetailController extends GetxController
   late final RxBool showDmTrendChart = true.obs;
 
   Future<void> _getDmTrend() async {
+    final reqCid = cid.value;
     dmTrend.value = LoadingState<List<double>>.loading();
     try {
       final res = await Request().get(
@@ -1431,7 +1494,7 @@ class VideoDetailController extends GetxController
         queryParameters: {
           'aid': aid,
           'bvid': bvid,
-          'cid': cid.value,
+          'cid': reqCid,
           'r': 'loader',
         },
         options: Options(
@@ -1442,6 +1505,7 @@ class VideoDetailController extends GetxController
           },
         ),
       );
+      if (isClosed || cid.value != reqCid) return;
       dynamic json;
       try {
         json = (res.data['modules'] as List).first['params']['data'];
@@ -1456,7 +1520,9 @@ class VideoDetailController extends GetxController
       }
       dmTrend.value = const Error(null);
     } catch (e) {
-      dmTrend.value = const Error(null);
+      if (!isClosed && cid.value == reqCid) {
+        dmTrend.value = const Error(null);
+      }
       if (kDebugMode) debugPrint('_getDmTrend: $e');
     }
   }
@@ -1585,10 +1651,15 @@ class VideoDetailController extends GetxController
         (e) => e.cid == (seasonCid ?? cid.value),
       );
 
+      final isDark = plPlayerController.darkVideoPage;
       showModalBottomSheet(
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
+        backgroundColor: isDark
+            ? ThemeUtils.darkTheme.bottomSheetTheme.modalBackgroundColor ??
+                  ThemeUtils.darkTheme.colorScheme.surfaceContainerLow
+            : null,
         constraints: BoxConstraints(
           maxWidth: min(640, context.mediaQueryShortestSide),
         ),
@@ -1597,7 +1668,7 @@ class VideoDetailController extends GetxController
               PlatformUtils.isMobile && !context.mediaQuerySize.isPortrait
               ? 1.0
               : 0.7;
-          return DraggableScrollableSheet(
+          final child = DraggableScrollableSheet(
             snap: true,
             expand: false,
             minChildSize: 0,
@@ -1616,12 +1687,17 @@ class VideoDetailController extends GetxController
               cidSet: cidSet,
             ),
           );
+          return isDark
+              ? Theme(data: ThemeUtils.darkTheme, child: child)
+              : child;
         },
       );
     }
   }
 
   void editPlayUrl() {
+    final dialogContext = Get.context;
+    if (dialogContext == null) return;
     String videoUrl = this.videoUrl ?? '';
     String audioUrl = this.audioUrl ?? '';
     Widget textField({
@@ -1639,41 +1715,46 @@ class VideoDetailController extends GetxController
       ),
     );
     showDialog(
-      context: Get.context!,
-      builder: (context) => AlertDialog(
-        constraints: Style.dialogFixedConstraints,
-        title: const Text('播放地址'),
-        content: Column(
-          spacing: 20,
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            textField(
-              label: 'Video Url',
-              initialValue: videoUrl,
-              onChanged: (value) => videoUrl = value,
-            ),
-            textField(
-              label: 'Audio Url',
-              initialValue: audioUrl,
-              onChanged: (value) => audioUrl = value,
+      context: dialogContext,
+      builder: (context) {
+        final child = AlertDialog(
+          constraints: Style.dialogFixedConstraints,
+          title: const Text('播放地址'),
+          content: Column(
+            spacing: 20,
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              textField(
+                label: 'Video Url',
+                initialValue: videoUrl,
+                onChanged: (value) => videoUrl = value,
+              ),
+              textField(
+                label: 'Audio Url',
+                initialValue: audioUrl,
+                onChanged: (value) => audioUrl = value,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Get.back();
+                this.videoUrl = videoUrl;
+                this.audioUrl = audioUrl;
+                // Play what the user entered, even if it looks expired.
+                _playUrlExpiryTrusted = false;
+                playerInit();
+              },
+              child: const Text('确定'),
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Get.back();
-              this.videoUrl = videoUrl;
-              this.audioUrl = audioUrl;
-              // Play what the user entered, even if it looks expired.
-              _playUrlExpiryTrusted = false;
-              playerInit();
-            },
-            child: const Text('确定'),
-          ),
-        ],
-      ),
+        );
+        return plPlayerController.darkVideoPage
+            ? Theme(data: ThemeUtils.darkTheme, child: child)
+            : child;
+      },
     );
   }
 

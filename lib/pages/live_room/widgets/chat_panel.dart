@@ -61,82 +61,17 @@ class LiveRoomChatPanel extends StatelessWidget {
               liveRoomController.chatSimpleIndex = index;
               final item = liveRoomController.messages[index];
               if (item is DanmakuMsg) {
-                WidgetSpan? medal;
-                if (item.medalInfo case final medalInfo?) {
-                  try {
-                    medal = WidgetSpan(
-                      child: Padding(
-                        padding: const .only(right: 4),
-                        child: MedalWidget.fromMedalInfo(
-                          medal: medalInfo,
-                          padding: MedalWidget.mediumPadding,
-                        ),
-                      ),
-                    );
-                  } catch (e, s) {
-                    if (kDebugMode) {
-                      Utils.reportError(e, s);
-                    }
-                  }
-                }
                 return Align(
                   alignment: Alignment.centerLeft,
-                  child: Builder(
-                    builder: (itemContext) {
-                      return Container(
-                        padding: const .symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: bg,
-                          borderRadius: const .all(.circular(14)),
-                        ),
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              if (item.extra.mid == liveRoomController.ruid)
-                                const WidgetSpan(
-                                  child: Padding(
-                                    padding: .only(right: 4),
-                                    child: PBadge(
-                                      text: '主播',
-                                      isStack: false,
-                                      type: .line_primary,
-                                    ),
-                                  ),
-                                ),
-                              ?medal,
-                              TextSpan(
-                                text: '${item.name}: ',
-                                style: TextStyle(
-                                  color: nameColor,
-                                  fontSize: 14,
-                                ),
-                                recognizer: item.extra.mid == 0
-                                    ? null
-                                    : (NoDeadlineTapGestureRecognizer()
-                                        ..onTapUp = (e) => _showMsgMenu(
-                                          context,
-                                          itemContext,
-                                          e,
-                                          item,
-                                        )),
-                              ),
-                              if (item.reply case final reply?)
-                                TextSpan(
-                                  text: '@${reply.name} ',
-                                  style: TextStyle(
-                                    color: primary,
-                                    fontSize: 14,
-                                  ),
-                                  recognizer: NoDeadlineTapGestureRecognizer()
-                                    ..onTap = () =>
-                                        Get.toNamed('/member?mid=${reply.mid}'),
-                                ),
-                              _buildMsg(devicePixelRatio, item),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+                  child: _DanmakuChatItem(
+                    item: item,
+                    liveRoomController: liveRoomController,
+                    bg: bg,
+                    nameColor: nameColor,
+                    primary: primary,
+                    devicePixelRatio: devicePixelRatio,
+                    onShowMsgMenu: (itemContext, e, msg) =>
+                        _showMsgMenu(context, itemContext, e, msg),
                   ),
                 );
               }
@@ -245,72 +180,6 @@ class LiveRoomChatPanel extends StatelessWidget {
     );
   }
 
-  InlineSpan _buildMsg(double devicePixelRatio, DanmakuMsg obj) {
-    final uemote = obj.uemote;
-    if (uemote != null) {
-      // "room_{{room_id}}_{{int}}" , "upower_[{{emote}}]" , "official_{{int}}"
-      final double width, height;
-      if (uemote.isOfficial) {
-        width = uemote.width / devicePixelRatio;
-        height = uemote.height / devicePixelRatio;
-      } else {
-        width = height = 162.0 / devicePixelRatio;
-      }
-      return WidgetSpan(
-        child: NetworkImgLayer(
-          src: uemote.url,
-          type: .emote,
-          width: width,
-          height: height,
-        ),
-      );
-    }
-    final emots = obj.emots;
-    if (emots != null) {
-      RegExp regExp = RegExp(emots.keys.map(RegExp.escape).join('|'));
-      final List<InlineSpan> spanChildren = <InlineSpan>[];
-      obj.text.splitMapJoin(
-        regExp,
-        onMatch: (match) {
-          final key = match[0]!;
-          final emote = emots[key]!;
-          spanChildren.add(
-            WidgetSpan(
-              child: NetworkImgLayer(
-                src: emote.url,
-                type: .emote,
-                width: emote.width,
-                height: emote.height,
-              ),
-            ),
-          );
-          return '';
-        },
-        onNonMatch: (String nonMatchStr) {
-          spanChildren.add(
-            TextSpan(
-              text: nonMatchStr,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-              ),
-            ),
-          );
-          return '';
-        },
-      );
-      return TextSpan(children: spanChildren);
-    } else {
-      return TextSpan(
-        text: obj.text,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 14,
-        ),
-      );
-    }
-  }
-
   void _showMsgMenu(
     BuildContext context,
     BuildContext itemContext,
@@ -364,6 +233,7 @@ class LiveRoomChatPanel extends StatelessWidget {
                 type: 1,
               );
               if (res.isSuccess) {
+                liveRoomController.addShieldUid(item.extra.mid);
                 SmartDialog.showToast('屏蔽成功');
               } else {
                 res.toast();
@@ -390,5 +260,233 @@ class LiveRoomChatPanel extends StatelessWidget {
           ..scrollToBottom();
       }
     });
+  }
+}
+
+class _DanmakuChatItem extends StatefulWidget {
+  const _DanmakuChatItem({
+    required this.item,
+    required this.liveRoomController,
+    required this.bg,
+    required this.nameColor,
+    required this.primary,
+    required this.devicePixelRatio,
+    required this.onShowMsgMenu,
+  });
+
+  final DanmakuMsg item;
+  final LiveRoomController liveRoomController;
+  final Color bg;
+  final Color nameColor;
+  final Color primary;
+  final double devicePixelRatio;
+  final void Function(
+    BuildContext itemContext,
+    TapUpDetails details,
+    DanmakuMsg item,
+  )
+  onShowMsgMenu;
+
+  @override
+  State<_DanmakuChatItem> createState() => _DanmakuChatItemState();
+}
+
+class _DanmakuChatItemState extends State<_DanmakuChatItem> {
+  NoDeadlineTapGestureRecognizer? _nameRecognizer;
+  NoDeadlineTapGestureRecognizer? _replyRecognizer;
+  RegExp? _emoteRegExp;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncRecognizers();
+    _syncEmoteRegExp();
+  }
+
+  @override
+  void didUpdateWidget(_DanmakuChatItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.item, widget.item)) {
+      _syncRecognizers();
+      _syncEmoteRegExp();
+    }
+  }
+
+  void _onNameTapUp(TapUpDetails details) {
+    widget.onShowMsgMenu(context, details, widget.item);
+  }
+
+  void _onReplyTap() {
+    if (widget.item.reply case final reply?) {
+      Get.toNamed('/member?mid=${reply.mid}');
+    }
+  }
+
+  void _syncRecognizers() {
+    if (widget.item.extra.mid == 0) {
+      _nameRecognizer?.dispose();
+      _nameRecognizer = null;
+    } else {
+      _nameRecognizer ??= NoDeadlineTapGestureRecognizer()
+        ..onTapUp = _onNameTapUp;
+    }
+
+    if (widget.item.reply != null) {
+      _replyRecognizer ??= NoDeadlineTapGestureRecognizer()
+        ..onTap = _onReplyTap;
+    } else {
+      _replyRecognizer?.dispose();
+      _replyRecognizer = null;
+    }
+  }
+
+  void _syncEmoteRegExp() {
+    final emots = widget.item.emots;
+    if (emots != null && emots.isNotEmpty) {
+      _emoteRegExp = RegExp(emots.keys.map(RegExp.escape).join('|'));
+    } else {
+      _emoteRegExp = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameRecognizer?.dispose();
+    _replyRecognizer?.dispose();
+    super.dispose();
+  }
+
+  InlineSpan _buildMsg(double devicePixelRatio, DanmakuMsg obj) {
+    final uemote = obj.uemote;
+    if (uemote != null) {
+      // "room_{{room_id}}_{{int}}" , "upower_[{{emote}}]" , "official_{{int}}"
+      final double width, height;
+      if (uemote.isOfficial) {
+        width = uemote.width / devicePixelRatio;
+        height = uemote.height / devicePixelRatio;
+      } else {
+        width = height = 162.0 / devicePixelRatio;
+      }
+      return WidgetSpan(
+        child: NetworkImgLayer(
+          src: uemote.url,
+          type: .emote,
+          width: width,
+          height: height,
+        ),
+      );
+    }
+    final emots = obj.emots;
+    final regExp = _emoteRegExp;
+    if (emots != null && regExp != null) {
+      final List<InlineSpan> spanChildren = <InlineSpan>[];
+      obj.text.splitMapJoin(
+        regExp,
+        onMatch: (match) {
+          final key = match[0]!;
+          final emote = emots[key];
+          if (emote != null) {
+            spanChildren.add(
+              WidgetSpan(
+                child: NetworkImgLayer(
+                  src: emote.url,
+                  type: .emote,
+                  width: emote.width,
+                  height: emote.height,
+                ),
+              ),
+            );
+          }
+          return '';
+        },
+        onNonMatch: (String nonMatchStr) {
+          spanChildren.add(
+            TextSpan(
+              text: nonMatchStr,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+              ),
+            ),
+          );
+          return '';
+        },
+      );
+      return TextSpan(children: spanChildren);
+    } else {
+      return TextSpan(
+        text: obj.text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 14,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    WidgetSpan? medal;
+    if (item.medalInfo case final medalInfo?) {
+      try {
+        medal = WidgetSpan(
+          child: Padding(
+            padding: const .only(right: 4),
+            child: MedalWidget.fromMedalInfo(
+              medal: medalInfo,
+              padding: MedalWidget.mediumPadding,
+            ),
+          ),
+        );
+      } catch (e, s) {
+        if (kDebugMode) {
+          Utils.reportError(e, s);
+        }
+      }
+    }
+    return Container(
+      padding: const .symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: widget.bg,
+        borderRadius: const .all(.circular(14)),
+      ),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            if (item.extra.mid == widget.liveRoomController.ruid)
+              const WidgetSpan(
+                child: Padding(
+                  padding: .only(right: 4),
+                  child: PBadge(
+                    text: '主播',
+                    isStack: false,
+                    type: .line_primary,
+                  ),
+                ),
+              ),
+            ?medal,
+            TextSpan(
+              text: '${item.name}: ',
+              style: TextStyle(
+                color: widget.nameColor,
+                fontSize: 14,
+              ),
+              recognizer: _nameRecognizer,
+            ),
+            if (item.reply case final reply?)
+              TextSpan(
+                text: '@${reply.name} ',
+                style: TextStyle(
+                  color: widget.primary,
+                  fontSize: 14,
+                ),
+                recognizer: _replyRecognizer,
+              ),
+            _buildMsg(widget.devicePixelRatio, item),
+          ],
+        ),
+      ),
+    );
   }
 }

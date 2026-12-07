@@ -25,18 +25,35 @@ class RcmdPage extends StatefulWidget {
 class _RcmdPageState extends State<RcmdPage>
     with AutomaticKeepAliveClientMixin {
   final controller = Get.put(RcmdController());
+  TextScaler? _textScaler;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
 
   @override
   bool get wantKeepAlive => true;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_textScaler != textScaler) {
+      _textScaler = textScaler;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: 7,
+        crossAxisSpacing: 7,
+        maxCrossAxisExtent: Pref.recommendCardWidth,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: 18 + textScaler.scale(54),
+      );
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     super.build(context);
     final colorScheme = ColorScheme.of(context);
-    final isDark = colorScheme.brightness == Brightness.dark;
     final nested = HomeNestedScope.of(context);
     return ColoredBox(
-      color: isDark ? colorScheme.surfaceContainerLow : Style.feedBackground,
+      color: colorScheme.isDark ? colorScheme.surface : Style.feedBackground,
       child: refreshIndicator(
         onRefresh: controller.onRefresh,
         isClampingScrollPhysics: nested,
@@ -52,8 +69,13 @@ class _RcmdPageState extends State<RcmdPage>
           slivers: [
             SliverPadding(
               padding: const .fromLTRB(8, Style.cardSpace, 8, 100),
-              sliver: Obx(
-                () => _buildBody(colorScheme, controller.loadingState.value),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  Obx(
+                    () => _buildBody(colorScheme, controller.loadingState.value),
+                  ),
+                  controller.buildLoadMoreFooter(),
+                ],
               ),
             ),
           ],
@@ -61,14 +83,6 @@ class _RcmdPageState extends State<RcmdPage>
       ),
     );
   }
-
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: 7,
-    crossAxisSpacing: 7,
-    maxCrossAxisExtent: Pref.recommendCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: MediaQuery.textScalerOf(context).scale(70),
-  );
 
   Widget _buildBody(
     ColorScheme colorScheme,
@@ -127,14 +141,14 @@ class _RcmdPageState extends State<RcmdPage>
               '刚刚看到这里，点击刷新',
               style: TextStyle(
                 fontSize: 13,
-                color: colorScheme.vipColor,
+                color: colorScheme.primary,
               ),
             ),
             const SizedBox(width: 4),
             Icon(
               Icons.refresh,
               size: 16,
-              color: colorScheme.vipColor,
+              color: colorScheme.primary,
             ),
           ],
         ),

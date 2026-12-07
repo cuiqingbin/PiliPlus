@@ -143,6 +143,28 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   final RxBool _brightnessIndicator = false.obs;
   Timer? _brightnessTimer;
 
+  AnimationController? _restoreScaleController;
+  Animation<Matrix4>? _restoreScaleAnimation;
+  double _pendingVolumeDy = 0.0;
+
+  static final List<_PLVideoPlayerState> _volumeListeners = [];
+
+  void _onRestoreScaleTick() {
+    if (_restoreScaleAnimation case final anim?) {
+      _transformationController.value = anim.value;
+    }
+  }
+
+  void _attachVolumeListener() {
+    FlutterVolumeController.addListener(
+      _onVolumeChanged,
+      // The plugin defaults to ambient and overwrites AVAudioSession.
+      // Keep media playback audible regardless of listener/mpv init order.
+      category: AudioSessionCategory.playback,
+      emitOnStart: false,
+    );
+  }
+
   late FullScreenMode mode;
 
   late final RxBool showRestoreScaleBtn = false.obs;
@@ -196,8 +218,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   void _getCurrVolume() {
     FlutterVolumeController.getVolume().then((res) {
-      if (mounted) {
-        plPlayerController.volume.value = res!;
+      if (mounted && res != null) {
+        plPlayerController.volume.value = res;
       }
     });
   }
@@ -276,18 +298,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
     if (PlatformUtils.isMobile) {
       Future.microtask(() {
+        if (!mounted) return;
         try {
           FlutterVolumeController.updateShowSystemUI(true);
           _getCurrVolume();
-          FlutterVolumeController.addListener(
-            _onVolumeChanged,
-            // The plugin defaults to ambient and overwrites AVAudioSession.
-            // Keep media playback audible regardless of listener/mpv init order.
-            category: AudioSessionCategory.playback,
-            emitOnStart: false,
-          );
+          _volumeListeners
+            ..remove(this)
+            ..add(this);
+          _attachVolumeListener();
         } catch (_) {}
 
+        if (!mounted) return;
         try {
           if (Platform.isIOS || plPlayerController.setSystemBrightness) {
             _getSystemBrightness();
@@ -308,14 +329,16 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
     if (plPlayerController.enableTapDm) {
       _tapGestureRecognizer = ImmediateTapGestureRecognizer(
-        onTapDown: plPlayerController.enableShowDanmaku.value
+        onTapDown: plPlayerController.enableShowDanmakuAdaptive.value
             ? _onTapDown
             : null,
         onTapUp: _onTapUp,
         onTapCancel: _removeDmAction,
       );
 
-      _danmakuListener = plPlayerController.enableShowDanmaku.listen((value) {
+      _danmakuListener = plPlayerController.enableShowDanmakuAdaptive.listen((
+        value,
+      ) {
         if (!value) _removeDmAction();
         _tapGestureRecognizer.onTapDown = value ? _onTapDown : null;
       });
@@ -348,7 +371,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         final player = plPlayerController.videoPlayerController;
         if (player != null && player.state.playing) {
           _pauseDueToPauseUponEnteringBackgroundMode = true;
-          player.pause();
+          plPlayerController.pause();
         }
       }
     } else if (state == .resumed) {
@@ -388,6 +411,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   @override
   void dispose() {
     removeObserverMobile(this);
+    EasyThrottle.cancel('setVolume');
+    EasyThrottle.cancel('playerHover$hashCode');
+    _brightnessTimer?.cancel();
+    _brightnessTimer = null;
     _danmakuListener?.cancel();
     _tapGestureRecognizer.dispose();
     _longPressRecognizer?.dispose();
@@ -397,10 +424,25 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     _resetSubPaddingIfNeeded();
     _controlsListener?.cancel();
     _animationController.dispose();
+    _restoreScaleController
+      ?..removeListener(_onRestoreScaleTick)
+      ..dispose();
+    _restoreScaleController = null;
     _transformationController.dispose();
     _removeDmAction();
     if (PlatformUtils.isMobile) {
-      FlutterVolumeController.removeListener();
+      final wasActive =
+          _volumeListeners.isNotEmpty && identical(_volumeListeners.last, this);
+      _volumeListeners.remove(this);
+      if (wasActive) {
+        if (_volumeListeners.isNotEmpty && _volumeListeners.last.mounted) {
+          try {
+            _volumeListeners.last._attachVolumeListener();
+          } catch (_) {}
+        } else {
+          FlutterVolumeController.removeListener();
+        }
+      }
     }
     super.dispose();
   }
@@ -954,7 +996,31 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   void _onPanStart(ScaleStartDetails details) {
     _gestureType = null;
+    _pendingVolumeDy = 0.0;
     _initialFocalPoint = details.localFocalPoint;
+  }
+
+  void _flushVolumeDrag() {
+    final dy = _pendingVolumeDy;
+    if (dy == 0.0) return;
+    _pendingVolumeDy = 0.0;
+    final double level = maxHeight * 0.5;
+    if (level <= 0) return;
+    final double volume = clampDouble(
+      plPlayerController.volume.value - dy / level,
+      0.0,
+      plPlayerController.maxVolume,
+    );
+    plPlayerController.setVolume(volume);
+  }
+
+  void _onVolumeDragUpdate(double dy) {
+    _pendingVolumeDy += dy;
+    EasyThrottle.throttle(
+      'setVolume',
+      const Duration(milliseconds: 20),
+      _flushVolumeDrag,
+    );
   }
 
   void _onScaleUpdate(double scale) {
@@ -1119,26 +1185,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       }
     } else if (_gestureType == .right) {
       // 右边区域
-      final double level = maxHeight * 0.5;
-      EasyThrottle.throttle(
-        'setVolume',
-        const Duration(milliseconds: 20),
-        () {
-          final double volume = clampDouble(
-            plPlayerController.volume.value - delta.dy / level,
-            0.0,
-            plPlayerController.maxVolume,
-          );
-          plPlayerController.setVolume(volume);
-        },
-      );
+      _onVolumeDragUpdate(delta.dy);
     }
   }
 
   void _onPanEnd(ScaleEndDetails details) {
     if (_gestureType == .horizontal) {
       _onHorizontalDragEnd();
+    } else if (_gestureType == .right) {
+      _flushVolumeDrag();
     }
+    _pendingVolumeDy = 0.0;
     _initialFocalPoint = null;
     _gestureType = null;
   }
@@ -1185,6 +1242,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         if (item != _suspendedDm) {
           _suspendedDm?.suspend = false;
           if (item.content.extra == null) {
+            _suspendedDm = null;
             _dmOffset.value = null;
             return;
           }
@@ -1321,26 +1379,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         return;
       }
 
-      final double level = maxHeight * 0.5;
-      EasyThrottle.throttle(
-        'setVolume',
-        const Duration(milliseconds: 20),
-        () {
-          final double volume = clampDouble(
-            plPlayerController.volume.value - event.localPanDelta.dy / level,
-            0.0,
-            plPlayerController.maxVolume,
-          );
-          plPlayerController.setVolume(volume);
-        },
-      );
+      _onVolumeDragUpdate(event.localPanDelta.dy);
     }
   }
 
   void _onPointerPanZoomEnd(PointerPanZoomEndEvent event) {
     if (_gestureType == .horizontal) {
       _onHorizontalDragEnd();
+    } else if (_gestureType == .right) {
+      _flushVolumeDrag();
     }
+    _pendingVolumeDy = 0.0;
     _gestureType = null;
   }
 
@@ -1395,7 +1444,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         if (plPlayerController.enableTapDm)
           Obx(
             () {
-              if (!plPlayerController.enableShowDanmaku.value) {
+              if (!plPlayerController.enableShowDanmakuAdaptive.value) {
                 return const SizedBox.shrink();
               }
               final dmOffset = _dmOffset.value;
@@ -1681,27 +1730,20 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                           ),
                         ),
                       ),
-                      onPressed: () async {
+                      onPressed: () {
                         showRestoreScaleBtn.value = false;
-                        final animController = AnimationController(
-                          vsync: this,
-                          duration: const Duration(milliseconds: 255),
-                        );
-                        final anim = animController.drive(
+                        final animController = _restoreScaleController ??=
+                            AnimationController(
+                              vsync: this,
+                              duration: const Duration(milliseconds: 255),
+                            )..addListener(_onRestoreScaleTick);
+                        _restoreScaleAnimation = animController.drive(
                           Matrix4Tween(
                             begin: _transformationController.value,
                             end: Matrix4.identity(),
                           ).chain(CurveTween(curve: Curves.easeOut)),
                         );
-                        void listener() {
-                          _transformationController.value = anim.value;
-                        }
-
-                        animController.addListener(listener);
-                        await animController.forward(from: 0);
-                        animController
-                          ..removeListener(listener)
-                          ..dispose();
+                        animController.forward(from: 0);
                       },
                       child: const Text('还原屏幕'),
                     ),
@@ -1775,6 +1817,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         Padding(
                           padding: const .only(bottom: 3),
                           child: ViewPointSegmentProgressBar(
+                            height: PlayerProgressStyle.miniBarHeight,
                             segments: videoDetailController.viewPointList,
                             onSeek: PlatformUtils.isMobile
                                 ? (position) {
@@ -1870,7 +1913,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   child: FractionalTranslation(
                     translation: const Offset(-1, -0.4),
                     child: Offstage(
-                      offstage: !plPlayerController.showControls.value,
+                      offstage:
+                          !plPlayerController.showControls.value ||
+                          plPlayerController.controlsLock.value,
                       child: DecoratedBox(
                         decoration: const BoxDecoration(
                           color: Color(0x45000000),
@@ -1898,9 +1943,48 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         ],
 
         Obx(() {
-          if (plPlayerController.dataStatus.loading ||
+          final status = plPlayerController.dataStatus.value;
+          if (status == DataStatus.error) {
+            return Center(
+              child: GestureDetector(
+                onTap: () => plPlayerController.recoverSource(
+                  forceNewUrl: true,
+                  userInitiated: true,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: Color(0x88000000),
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                      Text(
+                        '加载失败，点击重试',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          if (status == DataStatus.loading ||
               (plPlayerController.isBuffering.value &&
-                  plPlayerController.playerStatus.isPlaying)) {
+                  plPlayerController.isPlayingRx.value)) {
             return Center(
               child: GestureDetector(
                 onTap: () =>
@@ -2019,7 +2103,21 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
               ? SystemMouseCursors.none
               : MouseCursor.defer,
           onEnter: (_) => plPlayerController.controls = true,
-          onHover: (_) => plPlayerController.controls = true,
+          onHover: (_) {
+            if (!plPlayerController.showControls.value) {
+              plPlayerController.controls = true;
+            } else {
+              EasyThrottle.throttle(
+                'playerHover$hashCode',
+                const Duration(milliseconds: 500),
+                () {
+                  if (mounted && plPlayerController.showControls.value) {
+                    plPlayerController.hideTaskControls();
+                  }
+                },
+              );
+            }
+          },
           onExit: (_) => plPlayerController.controls =
               widget.videoDetailController?.showSteinEdgeInfo.value ?? false,
           child: child,
@@ -2183,7 +2281,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           ),
         ) ??
         false;
-    if (!success) return;
+    if (!success) {
+      if (isPlay) ctr.play();
+      return;
+    }
 
     final progress = 0.0.obs;
     final name =
@@ -2206,19 +2307,25 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       backType: SmartBackType.normal,
       builder: (_) => LoadingWidget(progress: progress, msg: '正在保存，可能需要较长时间'),
       onDismiss: () async {
-        if (progress.value < 1.0) {
-          mpv.dispose();
+        try {
+          if (progress.value < 1.0) {
+            mpv.dispose();
+          }
+          if (await future) {
+            await ImageUtils.saveFileImg(
+              filePath: file,
+              fileName: name,
+              needToast: true,
+            );
+          } else {
+            SmartDialog.showToast('转码出现错误或已取消');
+          }
+        } finally {
+          try {
+            await File(file).delete();
+          } catch (_) {}
+          if (isPlay) ctr.play();
         }
-        if (await future) {
-          await ImageUtils.saveFileImg(
-            filePath: file,
-            fileName: name,
-            needToast: true,
-          );
-        } else {
-          SmartDialog.showToast('转码出现错误或已取消');
-        }
-        if (isPlay) ctr.play();
       },
     );
   }
@@ -2237,6 +2344,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       _suspendedDm = null;
       _dmOffset.value = null;
     }
+  }
+
+  void _scheduleRemoveDmAction() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _removeDmAction();
+      }
+    });
   }
 
   Widget _dmActionItem(
@@ -2262,10 +2377,11 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   static final _timeRegExp = RegExp(r'(?:\d+[:：])?\d+[:：][0-5]?\d(?!\d)');
 
   int? _getValidOffset(String data) {
+    final timeLength = widget.videoDetailController?.data.timeLength;
+    if (timeLength == null) return null;
     if (_timeRegExp.firstMatch(data) case final timeStr?) {
       final offset = DurationUtils.parseDuration(timeStr.group(0));
-      if (0 < offset &&
-          offset * 1000 < videoDetailController.data.timeLength!) {
+      if (0 < offset && offset * 1000 < timeLength) {
         return offset;
       }
     }
@@ -2279,11 +2395,15 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     final dx = offset.dx;
     // fullscreen
     if (dx > maxWidth) {
-      _removeDmAction();
+      _scheduleRemoveDmAction();
       return const SizedBox.shrink();
     }
 
-    final seekOffset = _getValidOffset(item.content.text);
+    final extra = item.content.extra;
+    final seekOffset =
+        extra is VideoDanmaku && widget.videoDetailController != null
+        ? _getValidOffset(item.content.text)
+        : null;
 
     final overlayWidth = _actionItemWidth * (seekOffset == null ? 3 : 4);
 
@@ -2300,11 +2420,9 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     final triangleOffset = realLeft - left;
 
     if (right > (maxWidth - item.xPosition)) {
-      _removeDmAction();
+      _scheduleRemoveDmAction();
       return const SizedBox.shrink();
     }
-
-    final extra = item.content.extra;
 
     return Positioned(
       right: right,

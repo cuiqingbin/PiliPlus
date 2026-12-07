@@ -1,24 +1,29 @@
 import 'dart:io' show Directory, File;
 
 import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
+import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 Future<Directory> _cacheDirectoryProvider() async {
-  final tmpDirPath = await PathProviderPlatform.instance.getTemporaryPath();
-  if (tmpDirPath == null) {
+  final dirPath =
+      tmpDirPath.isNotEmpty
+          ? tmpDirPath
+          : await PathProviderPlatform.instance.getTemporaryPath();
+  if (dirPath == null || dirPath.isEmpty) {
     throw MissingPlatformDirectoryException(
       'Unable to get temporary directory',
     );
   }
   if (PlatformUtils.isDesktop) {
-    return Directory(path.join(tmpDirPath, Constants.appName));
+    return Directory(path.join(dirPath, Constants.packageId));
   }
-  return Directory(tmpDirPath);
+  return Directory(dirPath);
 }
 
 abstract final class CacheManager {
@@ -50,19 +55,23 @@ abstract final class CacheManager {
   static Future<int> getTotalSizeOfFilesInDir(Directory file) async {
     int total = 0;
     await for (final child in file.list(recursive: false)) {
-      if (child is File) {
-        total += await child.length();
-      } else if (child is Directory) {
-        if (path.equals(child.path, manager.cacheDir)) {
-          total += manager.getTotalLength();
-        } else {
-          await for (final i in child.list(recursive: true)) {
-            if (i is File) {
-              total += await i.length();
+      try {
+        if (child is File) {
+          total += await child.length();
+        } else if (child is Directory) {
+          if (path.equals(child.path, manager.cacheDir)) {
+            total += manager.getTotalLength();
+          } else {
+            await for (final i in child.list(recursive: true)) {
+              if (i is File) {
+                try {
+                  total += await i.length();
+                } catch (_) {}
+              }
             }
           }
         }
-      }
+      } catch (_) {}
     }
     return total;
   }
@@ -70,17 +79,24 @@ abstract final class CacheManager {
   // 清除 Library/Caches 目录及文件缓存
   @pragma('vm:notify-debugger-on-exception')
   static Future<void> clearLibraryCache() async {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
     try {
       await manager.emptyCache();
-      if (PlatformUtils.isDesktop) return;
+    } catch (_) {}
+    if (PlatformUtils.isDesktop) return;
 
+    try {
       final tempDirectory = await getTemporaryDirectory();
       if (tempDirectory.existsSync()) {
         await for (final file in tempDirectory.list(recursive: false)) {
           if (file is Directory && path.equals(file.path, manager.cacheDir)) {
             continue;
           }
-          await file.delete(recursive: true);
+          try {
+            await file.delete(recursive: true);
+          } catch (_) {}
         }
       }
     } catch (_) {}

@@ -345,8 +345,13 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                 ),
                 TextButton(
                   onPressed: () {
+                    final server = _textController.text.trim();
+                    if (server.isEmpty) {
+                      SmartDialog.showToast('服务器地址不能为空');
+                      return;
+                    }
                     Get.back();
-                    _blockServer = _textController.text;
+                    _blockServer = server;
                     setting.put(SettingBoxKey.blockServer, _blockServer);
                     AccountManager.blockServer = _blockServer;
                     _checkServerStatus();

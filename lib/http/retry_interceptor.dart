@@ -10,6 +10,22 @@ class RetryInterceptor extends Interceptor {
 
   RetryInterceptor(this._client, this._count, this._delay);
 
+  static const _idempotentMethods = {'GET', 'HEAD', 'OPTIONS'};
+
+  static void _stripDerivedHeaders(
+    RequestOptions options, {
+    required bool crossHost,
+  }) {
+    options.headers.remove('cookie');
+    if (crossHost) {
+      options.headers
+        ..remove('authorization')
+        ..remove('referer')
+        ..removeWhere((k, _) => k.toLowerCase().startsWith('x-bili-'));
+      options.extra.remove('account');
+    }
+  }
+
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     if (err.requestOptions.responseType == ResponseType.stream) {
@@ -22,11 +38,14 @@ class RetryInterceptor extends Interceptor {
         if (status != null && 300 <= status && status < 400) {
           var redirectUrl = err.response!.headers.value('location');
           if (redirectUrl != null) {
+            final originalHost = options.uri.host;
             var uri = Uri.parse(redirectUrl);
             if (!uri.hasScheme) {
               uri = options.uri.resolveUri(uri);
               redirectUrl = uri.toString();
             }
+            final crossHost = uri.host.isNotEmpty && uri.host != originalHost;
+            _stripDerivedHeaders(options, crossHost: crossHost);
             (options..path = redirectUrl).maxRedirects--;
             if (status == 303) {
               options
@@ -44,30 +63,47 @@ class RetryInterceptor extends Interceptor {
                       ..isRedirect = true,
                   ),
                 )
-                .onError<DioException>((error, _) => handler.next(error));
+                .onError<DioException>((error, _) => handler.reject(error));
             return;
           }
         }
       }
       return handler.next(err);
     } else {
+      final options = err.requestOptions;
+      if (options.cancelToken?.isCancelled == true ||
+          !_idempotentMethods.contains(options.method.toUpperCase()) ||
+          options.data is FormData) {
+        return handler.next(err);
+      }
       switch (err.type) {
         case DioExceptionType.connectionError:
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
         case DioExceptionType.unknown:
-          if ((err.requestOptions.extra['_rt'] ??= 0) < _count &&
+          if ((options.extra['_rt'] ??= 0) < _count &&
               err.error
                   is! TransportConnectionException // 网络中断, 此时请求可能已经被服务器所接收
                   ) {
+            final attempt = ++options.extra['_rt'] as int;
             Timer(
-              Duration(
-                milliseconds: ++err.requestOptions.extra['_rt'] * _delay,
-              ),
-              () => _client
-                  .fetch(err.requestOptions)
-                  .then(handler.resolve)
-                  .onError<DioException>((error, _) => handler.reject(error)),
+              Duration(milliseconds: attempt * _delay),
+              () {
+                if (options.cancelToken?.isCancelled == true) {
+                  handler.reject(
+                    DioException.requestCancelled(
+                      requestOptions: options,
+                      reason: options.cancelToken?.cancelError,
+                    ),
+                  );
+                  return;
+                }
+                _stripDerivedHeaders(options, crossHost: false);
+                _client
+                    .fetch(options)
+                    .then(handler.resolve)
+                    .onError<DioException>((error, _) => handler.reject(error));
+              },
             );
           } else {
             handler.next(err);

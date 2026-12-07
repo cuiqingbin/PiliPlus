@@ -69,9 +69,13 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
   final heroTag = Get.arguments?['heroTag'];
 
   final RxBool _latexOn = false.obs;
+  final List<String> _tempScreenshotPaths = [];
 
   @override
   void dispose() {
+    for (final p in _tempScreenshotPaths) {
+      File(p).delete().ignore();
+    }
     Get
       ..delete<EmotePanelController>()
       ..delete<DynMentionController>();
@@ -356,6 +360,7 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
                         final path =
                             '$tmpDirPath/${Utils.generateRandomString(8)}.png';
                         await File(path).writeAsBytes(png.buffer.asUint8List());
+                        _tempScreenshotPaths.add(path);
                         imageList.add(FilePicModel(path: path));
                       }
                       res.dispose();

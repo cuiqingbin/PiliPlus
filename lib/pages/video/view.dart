@@ -365,7 +365,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       videoPlayerServiceHandler?.onVideoDetailDispose(heroTag);
       if (plPlayerController != null) {
         videoDetailController.makeHeartBeat();
-        plPlayerController!.dispose();
+        plPlayerController!.dispose(
+          sourceRefresh: videoDetailController.refreshVideoSource,
+        );
       } else {
         PlPlayerController.updatePlayCount();
       }
@@ -416,10 +418,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     addObserverMobile(this);
 
+    final ctr = videoDetailController.plPlayerController;
+    final wasLive = ctr.isLive;
     plPlayerController?.isLive = false;
-    if (videoDetailController.plPlayerController.playerStatus.isPlaying &&
+    if (ctr.playerStatus.isPlaying &&
         videoDetailController.playerStatus != PlayerStatus.playing) {
-      videoDetailController.plPlayerController.pause();
+      ctr.pause();
     }
 
     _setPlayCallBack();
@@ -447,14 +451,31 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     plPlayerController
       ?..addStatusLister(playerListener)
       ..addPositionListener(positionListener);
+    final canReuse =
+        !wasLive &&
+        ctr.cid == videoDetailController.cid.value &&
+        ctr.videoPlayerController != null &&
+        (videoDetailController.isFileSource ||
+            !videoDetailController.playUrlExpired);
     if (videoDetailController.autoPlay) {
-      videoDetailController.playerInit(
-        autoplay: videoDetailController.playerStatus?.isPlaying ?? false,
-      );
-    } else if (videoDetailController.plPlayerController.preInitPlayer &&
+      if (canReuse) {
+        videoDetailController.restorePlayer(
+          autoplay: videoDetailController.playerStatus?.isPlaying ?? false,
+        );
+      } else {
+        videoDetailController.playerInit(
+          autoplay: videoDetailController.playerStatus?.isPlaying ?? false,
+        );
+      }
+    } else if (ctr.preInitPlayer &&
         !videoDetailController.isQuerying &&
-        videoDetailController.videoUrl != null) {
-      videoDetailController.playerInit();
+        (videoDetailController.isFileSource ||
+            videoDetailController.videoUrl != null)) {
+      if (canReuse) {
+        videoDetailController.restorePlayer(autoplay: false);
+      } else {
+        videoDetailController.playerInit();
+      }
     }
   }
 
@@ -1179,7 +1200,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         ),
       if (!videoDetailController.isFileSource)
         PopupMenuItem(
-          onTap: () => videoDetailController.onDownload(this.context),
+          onTap: () => videoDetailController.onDownload(_modalContext),
           child: const Text('缓存视频'),
         ),
       if (videoDetailController.cover.value.isNotEmpty)
@@ -1256,6 +1277,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     ),
   );
 
+  BuildContext? _bodyContext;
+  BuildContext get _modalContext =>
+      _bodyContext != null && _bodyContext!.mounted ? _bodyContext! : context;
+
   late ThemeData theme;
   ColorScheme get colorScheme => theme.colorScheme;
   late bool isPortrait;
@@ -1295,7 +1320,15 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       );
     }
     return videoDetailController.plPlayerController.darkVideoPage
-        ? Theme(data: theme, child: child)
+        ? Theme(
+            data: theme,
+            child: Builder(
+              builder: (context) {
+                _bodyContext = context;
+                return child;
+              },
+            ),
+          )
         : child;
   }
 
@@ -1312,14 +1345,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       if (_shouldShowSeasonPanel) '播放列表',
     ];
     if (videoDetailController.tabCtr.length != tabs.length) {
-      videoDetailController.tabCtr.dispose();
+      final oldCtr = videoDetailController.tabCtr;
+      final oldIndex = oldCtr.index;
       videoDetailController.tabCtr = TabController(
         vsync: videoDetailController,
         length: tabs.length,
-        initialIndex: tabs.isEmpty
-            ? 0
-            : videoDetailController.tabCtr.index.clamp(0, tabs.length - 1),
+        initialIndex: tabs.isEmpty ? 0 : oldIndex.clamp(0, tabs.length - 1),
       );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        oldCtr.dispose();
+      });
     }
 
     Widget tabBar() {
@@ -1707,7 +1742,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           child: Material(
             type: .transparency,
             child: InkWell(
-              onTap: () => videoDetailController.showMediaListPanel(context),
+              onTap: () =>
+                  videoDetailController.showMediaListPanel(_modalContext),
               borderRadius: const .all(.circular(14)),
               child: Container(
                 height: 54,
@@ -1917,7 +1953,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     assert((cid == null) == (bvid == null));
     final isFullScreen = this.isFullScreen;
     if (cid == null) {
-      videoDetailController.showMediaListPanel(context);
+      videoDetailController.showMediaListPanel(_modalContext);
       return;
     }
     Widget listSheetContent({bool enableSlide = true}) => EpisodePanel(
@@ -1961,7 +1997,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     if (isFullScreen || videoDetailController.showVideoSheet) {
       final child = listSheetContent(enableSlide: false);
       PageUtils.showVideoBottomSheet(
-        context,
+        _modalContext,
         child: videoDetailController.plPlayerController.darkVideoPage
             ? Theme(data: theme, child: child)
             : child,
@@ -2041,7 +2077,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         plPlayerController: plPlayerController,
       );
       PageUtils.showVideoBottomSheet(
-        context,
+        _modalContext,
         child: videoDetailController.plPlayerController.darkVideoPage
             ? Theme(data: theme, child: child)
             : child,

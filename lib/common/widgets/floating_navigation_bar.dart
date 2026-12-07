@@ -74,6 +74,21 @@ class FloatingNavigationBar extends StatelessWidget {
 
     final padding = MediaQuery.viewPaddingOf(context);
 
+    final themeBg = navigationBarTheme.backgroundColor;
+    final effectiveBackgroundColor =
+        backgroundColor ??
+        (themeBg != null &&
+                themeBg.a > 0 &&
+                themeBg != defaults._colors.surface
+            ? themeBg
+            : defaults.backgroundColor!);
+    final effectiveElevation =
+        elevation ??
+        (navigationBarTheme.elevation != null &&
+                navigationBarTheme.elevation! > 0
+            ? navigationBarTheme.elevation!
+            : defaults.elevation!);
+
     return Padding(
       padding: .fromLTRB(
         padding.left,
@@ -87,13 +102,11 @@ class FloatingNavigationBar extends StatelessWidget {
         child: DecoratedBox(
           decoration: ShapeDecoration(
             color: ElevationOverlay.applySurfaceTint(
-              backgroundColor ??
-                  navigationBarTheme.backgroundColor ??
-                  defaults.backgroundColor!,
+              effectiveBackgroundColor,
               surfaceTintColor ??
                   navigationBarTheme.surfaceTintColor ??
                   defaults.surfaceTintColor,
-              elevation ?? navigationBarTheme.elevation ?? defaults.elevation!,
+              effectiveElevation,
             ),
             shape: RoundedSuperellipseBorder(
               side: defaults.borderSide,

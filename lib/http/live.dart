@@ -100,6 +100,9 @@ abstract final class LiveHttp {
         'web_location': 444.8,
       }),
     );
+    if (res.data is! Map) {
+      return const Error('服务器错误');
+    }
     if (res.data['code'] == 0) {
       try {
         return Success(RoomPlayInfoData.fromJson(res.data['data']));
@@ -118,8 +121,15 @@ abstract final class LiveHttp {
       Api.liveRoomInfoH5,
       queryParameters: {'room_id': roomId},
     );
+    if (res.data is! Map) {
+      return const Error('服务器错误');
+    }
     if (res.data['code'] == 0) {
-      return Success(RoomInfoH5Data.fromJson(res.data['data']));
+      try {
+        return Success(RoomInfoH5Data.fromJson(res.data['data']));
+      } catch (e) {
+        return Error(e.toString());
+      }
     } else {
       return Error(res.data['message']);
     }
@@ -147,6 +157,7 @@ abstract final class LiveHttp {
       Api.liveRoomInfoApp,
       queryParameters: params,
       options: Options(
+        extra: {'account': recommend},
         headers: {
           'buvid': LoginHttp.buvid,
           'User-Agent': Constants.userAgentApp,
@@ -154,6 +165,9 @@ abstract final class LiveHttp {
         },
       ),
     );
+    if (res.data is! Map) {
+      return const Error('服务器错误');
+    }
     if (res.data['code'] == 0) {
       try {
         return Success(

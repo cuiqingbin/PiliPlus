@@ -78,7 +78,6 @@ Widget buildSeekPreviewWidget(
         }
 
         final int imgXLen = data.imgXLen;
-        final int imgYLen = data.imgYLen;
         final int totalPerImage = data.totalPerImage;
         double imgXSize = data.imgXSize;
         double imgYSize = data.imgYSize;
@@ -94,7 +93,7 @@ Widget buildSeekPreviewWidget(
               );
               int align = index % totalPerImage;
               int x = align % imgXLen;
-              int y = align ~/ imgYLen;
+              int y = align ~/ imgXLen;
               final url = data.image[pageIndex];
 
               return ClipRRect(
@@ -234,23 +233,29 @@ class _VideoShotImageState extends State<VideoShotImage> {
 
   void _loadImg() {
     final url = widget.url;
-    _image = widget.imageCache[url];
+    final cache = widget.imageCache;
+    _image = cache[url];
     if (_image != null) {
       _initSizeIfNeeded();
-    } else if (!widget.imageCache.containsKey(url)) {
-      widget.imageCache[url] = null;
+    } else if (!cache.containsKey(url)) {
+      cache[url] = null;
       _getImg(url).then((image) {
         if (image != null) {
-          if (widget.isMounted()) {
-            widget.imageCache[url] = image;
+          if (widget.isMounted() &&
+              identical(cache, widget.imageCache) &&
+              cache.containsKey(url) &&
+              cache[url] == null) {
+            cache[url] = image;
+            if (mounted && widget.url == url) {
+              _image = image;
+              _initSizeIfNeeded();
+              setState(() {});
+            }
+          } else {
+            image.dispose();
           }
-          if (mounted) {
-            _image = image;
-            _initSizeIfNeeded();
-            setState(() {});
-          }
-        } else {
-          widget.imageCache.remove(url);
+        } else if (cache[url] == null) {
+          cache.remove(url);
         }
       });
     }
@@ -262,7 +267,11 @@ class _VideoShotImageState extends State<VideoShotImage> {
     if (oldWidget.url != widget.url) {
       _loadImg();
     }
-    if (oldWidget.x != widget.x || oldWidget.y != widget.y) {
+    if (oldWidget.height != widget.height ||
+        oldWidget.imgXSize != widget.imgXSize ||
+        oldWidget.imgYSize != widget.imgYSize) {
+      _initSize();
+    } else if (oldWidget.x != widget.x || oldWidget.y != widget.y) {
       _setSrcRect(widget.imgXSize, widget.imgYSize);
     }
   }
@@ -421,11 +430,9 @@ class _RenderVideoTime extends RenderBox {
     _position = value;
     _rebuildCache();
     markNeedsPaint();
-    markNeedsSemanticsUpdate();
   }
 
   ui.Paragraph? _cache;
-  ui.Paragraph? _layoutCache;
 
   static const _fontSize = 12.0;
 
@@ -460,15 +467,16 @@ class _RenderVideoTime extends RenderBox {
 
   @override
   ui.Size computeDryLayout(covariant BoxConstraints constraints) {
-    _layoutCache?.dispose();
-    final paragraph = _layoutCache = _buildParagraph(
+    final paragraph = _buildParagraph(
       Colors.white,
       '$_duration/$_duration',
     );
-    return Size(
+    final drySize = Size(
       paragraph.maxIntrinsicWidth + 8,
       paragraph.height,
     );
+    paragraph.dispose();
+    return constraints.constrain(drySize);
   }
 
   @override
@@ -497,8 +505,6 @@ class _RenderVideoTime extends RenderBox {
   void dispose() {
     _cache?.dispose();
     _cache = null;
-    _layoutCache?.dispose();
-    _layoutCache = null;
     super.dispose();
   }
 

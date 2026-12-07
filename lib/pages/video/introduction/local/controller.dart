@@ -66,10 +66,10 @@ class LocalIntroController extends CommonIntroController {
     final currCid = videoDetailCtr.cid.value;
     final index = list.indexWhere((e) => e.cid == currCid);
     this.index.value = index;
-    if (PlatformUtils.isMobile) {
+    if (PlatformUtils.isMobile && index >= 0 && index < list.length) {
       onVideoDetailChange(list[index]);
     }
-    if (index != 0) {
+    if (index > 0) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         try {
           final state = videoDetailCtr.scrollKey.currentState;
@@ -95,10 +95,10 @@ class LocalIntroController extends CommonIntroController {
   @override
   bool nextPlay() {
     final next = index.value + 1;
-    if (next < list.length) {
+    if (next >= 0 && next < list.length) {
       playIndex(next);
       return true;
-    } else {
+    } else if (list.isNotEmpty) {
       final playCtr = videoDetailCtr.plPlayerController;
       if (playCtr.playRepeat == PlayRepeat.listCycle) {
         if (list.length == 1) {
@@ -117,7 +117,7 @@ class LocalIntroController extends CommonIntroController {
   @override
   bool prevPlay() {
     final prev = index.value - 1;
-    if (prev >= 0) {
+    if (prev >= 0 && prev < list.length) {
       playIndex(prev);
       return true;
     }
@@ -128,7 +128,10 @@ class LocalIntroController extends CommonIntroController {
     int index, {
     BiliDownloadEntryInfo? entry,
   }) {
-    entry ??= list[index];
+    if (entry == null) {
+      if (index < 0 || index >= list.length) return;
+      entry = list[index];
+    }
     videoDetailCtr
       ..onReset()
       ..cover.value = entry.cover

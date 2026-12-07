@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stream_transform/stream_transform.dart';
@@ -213,9 +214,12 @@ class SSearchController extends GetxController
   @override
   Future<void> onValueChanged(String value) async {
     final res = await SearchHttp.searchSuggest(term: value);
+    if (isClosed || controller.text != value) return;
     if (res case Success(:final response)) {
       if (response.tag?.isNotEmpty == true) {
         searchSuggestList.value = response.tag!;
+      } else {
+        searchSuggestList.clear();
       }
     }
   }
@@ -223,6 +227,7 @@ class SSearchController extends GetxController
   void onLongSelect(String word) {
     historyList.remove(word);
     GStorage.historyWord.put('cacheList', historyList);
+    SmartDialog.showToast('已删除搜索历史');
   }
 
   void onClearHistory() {

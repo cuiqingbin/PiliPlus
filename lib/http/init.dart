@@ -14,16 +14,14 @@ import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
-import 'package:archive/archive.dart';
 import 'package:brotli/brotli.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_http2_adapter/dio_http2_adapter.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
+import 'package:flutter/foundation.dart' show kDebugMode, debugPrint, listEquals;
 
 class Request {
-  static const _gzipDecoder = GZipDecoder();
   static const _brotliDecoder = BrotliDecoder();
 
   static final Request _instance = Request._internal();
@@ -36,11 +34,13 @@ class Request {
   factory Request() => _instance;
 
   /// 设置cookie
-  static void setCookie() {
+  static void setCookie({bool deferWebCookie = false}) {
     accountManager = AccountManager();
     dio.interceptors.add(accountManager);
     Accounts.refresh();
-    LoginUtils.setWebCookie();
+    if (!deferWebCookie) {
+      LoginUtils.setWebCookie();
+    }
 
     if (Accounts.main.isLogin) {
       final coin = Pref.userInfoCache?.money;
@@ -125,7 +125,7 @@ class Request {
     _networkChangeDebounce?.cancel();
     _networkChangeDebounce = Timer(
       const Duration(milliseconds: 500),
-      _resetAdaptersForNetworkChange,
+      resetAdapters,
     );
   }
 
@@ -144,32 +144,39 @@ class Request {
     } else {
       enableSystemProxy = false;
     }
+    final allowBadCert = kDebugMode || Pref.badCertificateCallback;
 
     final http11Adapter = IOHttpClientAdapter(
-      createHttpClient: enableSystemProxy
-          ? () => HttpClient()
-              ..idleTimeout = const Duration(seconds: 15)
-              ..autoUncompress = false
-              ..findProxy = ((_) => 'PROXY $systemProxyHost:$systemProxyPort')
-              ..badCertificateCallback = (cert, host, port) => true
-          : () => HttpClient()
-              ..idleTimeout = const Duration(seconds: 15)
-              ..autoUncompress = false, // Http2Adapter没有自动解压, 统一行为
+      createHttpClient: () {
+        final client = HttpClient()
+          ..idleTimeout = const Duration(seconds: 15)
+          ..autoUncompress = false; // Http2Adapter没有自动解压, 统一行为
+        if (enableSystemProxy) {
+          client.findProxy = (_) => 'PROXY $systemProxyHost:$systemProxyPort';
+        }
+        if (allowBadCert) {
+          client.badCertificateCallback = (cert, host, port) => true;
+        }
+        return client;
+      },
     );
 
     final connectionManager = _enableHttp2
         ? ConnectionManager(
             idleTimeout: const Duration(seconds: 15),
-            onClientCreate: enableSystemProxy
-                ? (_, config) => config
-                    ..proxy = Uri(
-                      scheme: 'http',
-                      host: systemProxyHost,
-                      port: systemProxyPort,
-                    )
-                    ..onBadCertificate = (_) => true
-                : Pref.badCertificateCallback
-                ? (_, config) => config.onBadCertificate = (_) => true
+            onClientCreate: enableSystemProxy || allowBadCert
+                ? (_, config) {
+                    if (enableSystemProxy) {
+                      config.proxy = Uri(
+                        scheme: 'http',
+                        host: systemProxyHost,
+                        port: systemProxyPort,
+                      );
+                    }
+                    if (allowBadCert) {
+                      config.onBadCertificate = (_) => true;
+                    }
+                  }
                 : null,
           )
         : null;
@@ -177,19 +184,19 @@ class Request {
   }
 
   @pragma('vm:notify-debugger-on-exception')
-  static void _resetAdaptersForNetworkChange() {
+  static void resetAdapters({bool force = false}) {
     try {
       final (h11, connectionManager) = _createPool();
       if (connectionManager != null) {
         (dio.httpClientAdapter as Http2Adapter)
           ..connectionManager.close(force: true)
           ..connectionManager = connectionManager
-          ..fallbackAdapter.close(force: true)
+          ..fallbackAdapter.close(force: force)
           ..fallbackAdapter = h11;
         _http11Dio?.httpClientAdapter = h11;
       } else {
         dio
-          ..httpClientAdapter.close(force: true)
+          ..httpClientAdapter.close(force: force)
           ..httpClientAdapter = h11;
       }
     } catch (_) {}
@@ -205,6 +212,8 @@ class Request {
       baseUrl: HttpString.apiBaseUrl,
       //连接服务器超时时间，单位是毫秒.
       connectTimeout: const Duration(milliseconds: 10000),
+      //发送超时时间，单位是毫秒.
+      sendTimeout: const Duration(milliseconds: 10000),
       //响应流上前后两次接受到数据的间隔，单位为毫秒。
       receiveTimeout: const Duration(milliseconds: 10000),
       //Http请求头.
@@ -248,7 +257,7 @@ class Request {
         return status != null && status >= 200 && status < 300;
       };
 
-    if (Platform.isIOS) _watchConnectivity();
+    _watchConnectivity();
   }
 
   /*
@@ -298,10 +307,15 @@ class Request {
         cancelToken: cancelToken,
       );
     } on DioException catch (e) {
-      AccountManager.toast(e);
+      final errMsg = await AccountManager.dioError(e);
+      if (kDebugMode) {
+        debugPrint(
+          '🌹🌹PostError: ${AccountManager.sanitizeUrl(e.requestOptions.uri)}\n$e',
+        );
+      }
       return Response(
         data: {
-          'message': await AccountManager.dioError(e),
+          'message': errMsg,
         }, // 将自定义 Map 数据赋值给 Response 的 data 属性
         statusCode: e.response?.statusCode ?? -1,
         requestOptions: e.requestOptions,
@@ -369,11 +383,22 @@ class Request {
   static List<int> responseBytesDecoder(
     List<int> responseBytes,
     Map<String, List<String>> headers,
-  ) => switch (headers['content-encoding']?.firstOrNull) {
-    'gzip' => _gzipDecoder.decodeBytes(responseBytes),
-    'br' => _brotliDecoder.convert(responseBytes),
-    _ => responseBytes,
-  };
+  ) {
+    if (responseBytes.isEmpty) return responseBytes;
+    final encoding = headers['content-encoding']?.firstOrNull
+        ?.trim()
+        .toLowerCase();
+    try {
+      return switch (encoding) {
+        'gzip' => gzip.decode(responseBytes),
+        'br' => _brotliDecoder.convert(responseBytes),
+        'deflate' => zlib.decode(responseBytes),
+        _ => responseBytes,
+      };
+    } catch (_) {
+      return responseBytes;
+    }
+  }
 
   static String _responseDecoder(
     List<int> responseBytes,

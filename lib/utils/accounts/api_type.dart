@@ -1,13 +1,22 @@
+import 'package:PiliPlus/grpc/url.dart';
 import 'package:PiliPlus/http/api.dart';
+import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
 
 abstract final class ApiType {
-  // TODO: grpc api type
   static const Map<AccountType, Set<String>> apiTypeSet = {
     AccountType.heartbeat: {
       Api.videoIntro,
       Api.replyList,
       Api.replyReplyList,
+      '${HttpString.appBaseUrl}${GrpcUrl.mainList}',
+      '${HttpString.appBaseUrl}${GrpcUrl.detailList}',
+      '${HttpString.appBaseUrl}${GrpcUrl.dialogList}',
+      '${HttpString.appBaseUrl}${GrpcUrl.translateReply}',
+      '${HttpString.appBaseUrl}${GrpcUrl.dmSegMobile}',
+      '${HttpString.appBaseUrl}${GrpcUrl.dmView}',
+      '${HttpString.appBaseUrl}${GrpcUrl.view}',
+      '${HttpString.appBaseUrl}${GrpcUrl.opusDetail}',
 
       // history
       Api.heartBeat,
@@ -92,6 +101,8 @@ abstract final class ApiType {
       Api.dynSearch,
       Api.searchArchive,
       Api.liveSearch,
+      '${HttpString.appBaseUrl}${GrpcUrl.searchItem}',
+      '${HttpString.appBaseUrl}${GrpcUrl.searchArchive}',
     },
     // progress
     AccountType.video: {
@@ -101,6 +112,8 @@ abstract final class ApiType {
       Api.ogvUrl,
       Api.tvPlayUrl,
       Api.videoshot,
+      '${HttpString.appBaseUrl}${GrpcUrl.audioPlayUrl}',
+      '${HttpString.appBaseUrl}${GrpcUrl.audioPlayList}',
     },
   };
 

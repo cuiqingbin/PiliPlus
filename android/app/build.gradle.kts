@@ -88,9 +88,6 @@ android {
         variant.outputs.forEach { output ->
             val apkOutput = output as ApkVariantOutputImpl
             apkOutput.versionCodeOverride = flutter.versionCode
-            if (apkOutput.outputFileName.startsWith("app-")) {
-                apkOutput.outputFileName = apkOutput.outputFileName.replace("app-", "bilibili-lite-")
-            }
         }
     }
 }

@@ -351,14 +351,13 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     required this._thumbGlowColor,
     double thumbGlowRadius = 30.0,
     this._thumbCanPaintOutsideBar = true,
-    ProgressThumbShape thumbShape = ProgressThumbShape.circle,
+    this._thumbShape = ProgressThumbShape.circle,
   }) : _onDragStartUserCallback = onDragStart,
        _onDragUpdateUserCallback = onDragUpdate,
        _onDragEndUserCallback = onDragEnd,
        _thumbRadius = thumbRadius,
        _thumbGlowRadius = thumbGlowRadius,
        _paintThumbGlow = thumbGlowRadius > thumbRadius,
-       _thumbShape = thumbShape,
        _hitTestSelf = onDragStart != null {
     if (onDragStart != null) {
       _drag = _EagerHorizontalDragGestureRecognizer()
@@ -642,18 +641,28 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
 
   static const _tvThumbSize = 20.0;
   static PictureInfo? _tvPicture;
-  static Future<PictureInfo>? _tvPictureFuture;
+  static Future<PictureInfo?>? _tvPictureFuture;
+  bool _listeningTvPicture = false;
 
   void _ensureTvPicture() {
-    if (_tvPicture != null) return;
-    _tvPictureFuture ??= vg.loadPicture(
-      const SvgAssetLoader(Assets.biliTv),
-      null,
-    );
-    _tvPictureFuture!.then((info) {
-      _tvPicture = info;
-      if (attached) markNeedsPaint();
-    });
+    if (_tvPicture != null || _listeningTvPicture) return;
+    _listeningTvPicture = true;
+    (_tvPictureFuture ??= vg
+            .loadPicture(const SvgAssetLoader(Assets.biliTv), null)
+            .then<PictureInfo?>((info) {
+              _tvPicture = info;
+              return info;
+            })
+            .catchError((Object _) {
+              _tvPictureFuture = null;
+              return null;
+            }))
+        .then((info) {
+          _listeningTvPicture = false;
+          if (info != null && attached) {
+            markNeedsPaint();
+          }
+        });
   }
 
   // The smallest that this widget would ever want to be.
@@ -702,12 +711,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     return max(2 * _thumbRadius, _barHeight);
   }
 
-  double _barCenterY(Size localSize) {
-    if (_thumbShape == ProgressThumbShape.biliTv) {
-      return localSize.height - _barHeight / 2;
-    }
-    return localSize.height / 2;
-  }
+  double _barCenterY(Size localSize) => localSize.height / 2;
 
   @override
   bool get isRepaintBoundary => true;
@@ -800,11 +804,12 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
     if (!_thumbCanPaintOutsideBar) {
       thumbDx = thumbDx.clamp(halfThumb, localSize.width - halfThumb);
     }
-    if (_thumbShape == ProgressThumbShape.biliTv) {
-      _drawBiliTvThumb(canvas, thumbDx, _barCenterY(localSize));
+    final barY = _barCenterY(localSize);
+    if (_thumbShape == ProgressThumbShape.biliTv &&
+        _drawBiliTvThumb(canvas, thumbDx, barY)) {
       return;
     }
-    final center = Offset(thumbDx, localSize.height / 2);
+    final center = Offset(thumbDx, barY);
     final thumbPaint = Paint()..color = thumbColor;
     final radius = _userIsDraggingThumb ? _thumbRadius * 1.25 : _thumbRadius;
     if (_userIsDraggingThumb && _paintThumbGlow) {
@@ -823,11 +828,14 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
       ..drawCircle(center, radius, thumbPaint);
   }
 
-  void _drawBiliTvThumb(Canvas canvas, double thumbDx, double barY) {
+  bool _drawBiliTvThumb(Canvas canvas, double thumbDx, double barY) {
     final info = _tvPicture;
     if (info == null) {
       _ensureTvPicture();
-      return;
+      return false;
+    }
+    if (info.size.width <= 0 || info.size.height <= 0) {
+      return false;
     }
     final scale = _userIsDraggingThumb ? 1.08 : 1.0;
     final size = _tvThumbSize * scale;
@@ -841,6 +849,7 @@ class RenderProgressBar extends RenderBox implements MouseTrackerAnnotation {
       ..scale(size / info.size.width, size / info.size.height)
       ..drawPicture(info.picture)
       ..restore();
+    return true;
   }
 
   double _proportionOfTotal(int duration) {

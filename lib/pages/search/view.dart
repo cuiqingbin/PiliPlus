@@ -32,6 +32,7 @@ class _SearchPageState extends State<SearchPage> {
   late ThemeData theme;
   late bool isPortrait;
   late EdgeInsets padding;
+  late double mainAxisExtent;
 
   @override
   void initState() {
@@ -45,6 +46,7 @@ class _SearchPageState extends State<SearchPage> {
     theme = Theme.of(context);
     padding = MediaQuery.viewPaddingOf(context);
     isPortrait = MediaQuery.sizeOf(context).isPortrait;
+    mainAxisExtent = 16 + MediaQuery.textScalerOf(context).scale(14);
   }
 
   @override
@@ -104,10 +106,15 @@ class _SearchPageState extends State<SearchPage> {
               )
             : const SizedBox.shrink(),
       ),
-      IconButton(
-        tooltip: '清空',
-        icon: const Icon(Icons.clear, size: 22),
-        onPressed: _searchController.onClear,
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _searchController.controller,
+        builder: (context, value, child) => value.text.isNotEmpty
+            ? IconButton(
+                tooltip: '清空',
+                icon: const Icon(Icons.clear, size: 22),
+                onPressed: _searchController.onClear,
+              )
+            : const SizedBox.shrink(),
       ),
       IconButton(
         tooltip: '搜索',
@@ -284,7 +291,6 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  late final mainAxisExtent = 16 + MediaQuery.textScalerOf(context).scale(14);
   Widget get _buildHistory {
     return Obx(
       () {
@@ -433,6 +439,18 @@ class _SearchPageState extends State<SearchPage> {
     bool isTrending,
   ) {
     return switch (loadingState) {
+      Loading() => const SliverToBoxAdapter(
+        child: SizedBox(
+          height: 120,
+          child: Center(
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ),
+      ),
       Success(:final response) when (response.list?.isNotEmpty ?? false) =>
         SliverHotKeyword(
           hotSearchList: response.list!,

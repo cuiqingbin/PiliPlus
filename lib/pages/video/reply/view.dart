@@ -175,16 +175,54 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
                 }
               }
               if (index == response.length) {
-                _videoReplyController.onLoadMore();
+                if (!_videoReplyController.isEnd &&
+                    _videoReplyController.loadMoreError.value == null) {
+                  _videoReplyController.onLoadMore();
+                }
                 return Container(
                   height: 125,
                   alignment: .center,
                   margin: .only(bottom: bottom),
-                  child: Text(
-                    _videoReplyController.isEnd ? '没有更多了' : '加载中...',
-                    textAlign: .center,
-                    style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                  ),
+                  child: Obx(() {
+                    final isLoadingMore =
+                        _videoReplyController.isLoadingMore.value;
+                    final errMsg = _videoReplyController.loadMoreError.value;
+                    if (_videoReplyController.isEnd) {
+                      return Text(
+                        '没有更多了',
+                        textAlign: .center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colorScheme.outline,
+                        ),
+                      );
+                    }
+                    if (!isLoadingMore && errMsg != null) {
+                      return TextButton.icon(
+                        onPressed: _videoReplyController.onLoadMore,
+                        icon: Icon(
+                          Icons.refresh,
+                          size: 16,
+                          color: colorScheme.primary,
+                        ),
+                        label: Text(
+                          '加载失败，点击重试',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                      );
+                    }
+                    return Text(
+                      '加载中...',
+                      textAlign: .center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.outline,
+                      ),
+                    );
+                  }),
                 );
               } else {
                 return ReplyItemGrpc(

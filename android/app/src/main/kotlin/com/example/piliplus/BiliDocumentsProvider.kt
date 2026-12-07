@@ -242,15 +242,23 @@ class BiliDocumentsProvider : DocumentsProvider() {
         if (path.isEmpty()) return null
         val rootDirLabel = path.substringBefore('/')
         val childPath = path.substringAfter('/', missingDelimiterValue = "")
-        val file = if (rootDirLabel.equals(LABEL_DATA_DIR, true) && dataDir != null) {
-            File(dataDir, childPath)
+        val rootDir = if (rootDirLabel.equals(LABEL_DATA_DIR, true) && dataDir != null) {
+            dataDir!!
         } else if (rootDirLabel.equals(LABEL_DE_DATA_DIR, true) && deDataDir != null) {
-            File(deDataDir, childPath)
+            deDataDir!!
         } else if (rootDirLabel.equals(LABEL_EX_DATA_DIR, true) && exDataDir != null) {
-            File(exDataDir, childPath)
+            exDataDir!!
         } else if (rootDirLabel.equals(LABEL_OBB_DIR, true) && obbDir != null) {
-            File(obbDir, childPath)
+            obbDir!!
         } else throw FileNotFoundException("$documentId not found")
+        val file = File(rootDir, childPath)
+        val canonicalRoot = rootDir.canonicalPath
+        val canonicalFile = file.canonicalPath
+        if (canonicalFile != canonicalRoot &&
+            !canonicalFile.startsWith("$canonicalRoot${File.separator}")
+        ) {
+            throw SecurityException("Path traversal blocked: $documentId")
+        }
         if (check) try {
             Os.lstat(file.path)
         } catch (_: Exception) {

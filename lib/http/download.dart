@@ -42,7 +42,9 @@ abstract final class DownloadHttp {
       final dash = response.dash;
 
       // segments
-      entry.segments = response.clipInfoList;
+      if (response.clipInfoList case final list? when list.isNotEmpty) {
+        entry.segments = list;
+      }
 
       if (dash != null) {
         final targetVideoQa = response.findAvailableVideoQuality(

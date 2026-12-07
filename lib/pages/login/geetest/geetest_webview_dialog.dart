@@ -1,4 +1,4 @@
-import 'dart:convert' show jsonDecode;
+import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/http/browser_ua.dart';
@@ -32,12 +32,15 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
 
   static String _buildHtml(String gt, String challenge) {
     final ts = DateTime.now().millisecondsSinceEpoch;
+    final encodedGt = jsonEncode(gt);
+    final encodedChallenge = jsonEncode(challenge);
+    final queryGt = Uri.encodeQueryComponent(gt);
     final js =
         'var C,S,T,t;'
         'T=()=>{if(C&&S&&!t){t=Geetest(C).onSuccess(()=>R("success",t.getValidate())).onError(o=>R("error",o)).onClose(o=>R("close",o));t.onReady(()=>t.verify())}};'
         'geetest_$ts=(d)=>{'
         'if(!d||d.status!="success"){R("error",JSON.stringify(d));return};'
-        'C=Object.assign({gt:"$gt",challenge:"$challenge",offline:false,new_captcha:true,product:"bind",width:"100%",https:true,protocol:"https://"},d.data);T()'
+        'C=Object.assign({gt:$encodedGt,challenge:$encodedChallenge,offline:false,new_captcha:true,product:"bind",width:"100%",https:true,protocol:"https://"},d.data);T()'
         '};'
         'G=()=>{S=1;T()};'
         'E=()=>{document.getElementById("E").textContent="验证码加载失败";R("error","geetest script load failed")}';
@@ -49,7 +52,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
         '${Platform.isLinux ? "R=(n,o)=>window.webkit.messageHandlers.msgToNative.postMessage(n+':'+JSON.stringify(o))" : "R=(n,o)=>window.flutter_inappwebview?.callHandler(n,o)"};$js'
         '</script>'
         '<script src="$_geetestJsUri" onload="G()" onerror="E()"></script>'
-        '<script src="$_geetestConfigUri?gt=$gt&callback=geetest_$ts" onerror="E()"></script>'
+        '<script src="$_geetestConfigUri?gt=$queryGt&callback=geetest_$ts" onerror="E()"></script>'
         '</body></html>';
   }
 
@@ -100,7 +103,7 @@ class _GeetestWebviewDialogState extends State<GeetestWebviewDialog> {
             algorithmicDarkeningAllowed: true,
             useShouldOverrideUrlLoading: true,
             userAgent: BrowserUa.mob,
-            mixedContentMode: .MIXED_CONTENT_ALWAYS_ALLOW,
+            mixedContentMode: .MIXED_CONTENT_NEVER_ALLOW,
 
             incognito: true,
             allowFileAccess: false,

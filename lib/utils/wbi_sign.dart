@@ -75,16 +75,29 @@ abstract final class WbiSign {
   }
 
   static Future<String> _getWbiKeys() async {
-    final resp = await Request().get(Api.userInfo);
     try {
-      final wbiUrls = resp.data['data']['wbi_img'];
+      final resp = await Request().get(Api.userInfo);
+      if (resp.data is! Map) return '';
+      final wbiUrls = resp.data['data']?['wbi_img'];
+      if (wbiUrls is! Map) return '';
+      final imgUrl = wbiUrls['img_url'] as String?;
+      final subUrl = wbiUrls['sub_url'] as String?;
+      if (imgUrl == null || subUrl == null) return '';
 
       final mixinKey = getMixinKey(
-        Utils.getFileName(wbiUrls['img_url'], fileExt: false) +
-            Utils.getFileName(wbiUrls['sub_url'], fileExt: false),
+        Utils.getFileName(imgUrl, fileExt: false) +
+            Utils.getFileName(subUrl, fileExt: false),
       );
 
-      _localCache.put(LocalCacheKey.mixinKey, mixinKey);
+      if (mixinKey.isNotEmpty) {
+        await Future.wait([
+          _localCache.put(LocalCacheKey.mixinKey, mixinKey),
+          _localCache.put(
+            LocalCacheKey.timeStamp,
+            DateTime.now().millisecondsSinceEpoch,
+          ),
+        ]);
+      }
 
       return mixinKey;
     } catch (_) {
@@ -92,20 +105,19 @@ abstract final class WbiSign {
     }
   }
 
+  static bool _isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
   static FutureOr<String> getWbiKeys() {
     final nowDate = DateTime.now();
-    if (DateTime.fromMillisecondsSinceEpoch(
-          _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,
-        ).day ==
-        nowDate.day) {
+    final cachedTs =
+        _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int;
+    if (cachedTs > 0 &&
+        _isSameDay(DateTime.fromMillisecondsSinceEpoch(cachedTs), nowDate)) {
       final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);
-      if (mixinKey != null) return mixinKey;
-      return _future ??= _getWbiKeys();
-    } else {
-      return _future = _localCache
-          .put(LocalCacheKey.timeStamp, nowDate.millisecondsSinceEpoch)
-          .then((_) => _getWbiKeys());
+      if (mixinKey != null && mixinKey.isNotEmpty) return mixinKey;
     }
+    return _future ??= _getWbiKeys().whenComplete(() => _future = null);
   }
 
   static Future<Map<String, Object>> makSign(

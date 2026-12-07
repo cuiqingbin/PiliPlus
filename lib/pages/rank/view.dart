@@ -1,8 +1,10 @@
+import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/vertical_tabs.dart';
 import 'package:PiliPlus/models/common/rank_type.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/rank/controller.dart';
 import 'package:PiliPlus/pages/rank/zone/view.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,24 +26,27 @@ class _RankPageState extends State<RankPage>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
-    return Row(
-      children: [
-        _buildTab(theme),
-        Expanded(
-          child: TabBarView(
-            physics: const NeverScrollableScrollPhysics(),
-            controller: _rankController.tabController,
-            children: RankType.values
-                .map(
-                  (item) => ZonePage(
-                    rid: item.rid,
-                    seasonType: item.seasonType,
-                  ),
-                )
-                .toList(),
+    return ColoredBox(
+      color: theme.isDark ? theme.colorScheme.surface : Style.feedBackground,
+      child: Row(
+        children: [
+          _buildTab(theme),
+          Expanded(
+            child: TabBarView(
+              physics: const NeverScrollableScrollPhysics(),
+              controller: _rankController.tabController,
+              children: RankType.values
+                  .map(
+                    (item) => ZonePage(
+                      rid: item.rid,
+                      seasonType: item.seasonType,
+                    ),
+                  )
+                  .toList(),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

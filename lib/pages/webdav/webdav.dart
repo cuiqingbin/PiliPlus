@@ -32,7 +32,7 @@ class WebDav {
       uri: Pref.webdavUri,
       username: Pref.webdavUsername,
       password: Pref.webdavPassword,
-      directory: '$directory${Constants.appName}',
+      directory: '$directory${Constants.packageId}',
     );
   }
 
@@ -89,9 +89,6 @@ class WebDav {
     }
     try {
       final path = '${config.directory}/${_getFileName()}';
-      try {
-        await client.remove(path);
-      } catch (_) {}
       await client.write(path, utf8.encode(data));
       SmartDialog.showToast('备份成功');
     } catch (e) {

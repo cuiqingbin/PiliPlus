@@ -52,7 +52,9 @@ class HomeController extends GetxController
         case .instant:
           showTopBar = RxBool(true);
         case .sync:
-          mainCtr.barOffset ??= RxDouble(0.0);
+          if (mainCtr.hideBottomBar || (hideTopBar && !useNestedHeader)) {
+            mainCtr.barOffset ??= RxDouble(0.0);
+          }
       }
     }
 
@@ -85,11 +87,11 @@ class HomeController extends GetxController
   void toTopOrRefresh() {
     final state = nestedScrollKey.currentState;
     if (state != null && state.mounted) {
+      final innerPositions = state.innerNestedPositions;
       final atTop =
           (!state.outerController.hasClients ||
               state.outerController.offset == 0) &&
-          (!state.innerController.hasClients ||
-              state.innerController.offset == 0);
+          innerPositions.every((p) => !p.hasPixels || p.pixels == 0);
       if (atTop) {
         EasyThrottle.throttle(
           'topOrRefresh',
@@ -105,11 +107,32 @@ class HomeController extends GetxController
   }
 
   void _animateNestedToTop(ExtendedNestedScrollViewState state) {
-    if (state.innerController.hasClients) {
-      state.innerController.animToTop();
+    final innerPositions = state.innerNestedPositions;
+    bool jumped = false;
+    for (final position in innerPositions) {
+      if (position.hasPixels &&
+          position.hasViewportDimension &&
+          position.pixels >= position.viewportDimension * 7) {
+        position.localJumpTo(0);
+        jumped = true;
+      }
     }
     if (state.outerController.hasClients) {
-      state.outerController.animToTop();
+      if (jumped) {
+        state.outerController.jumpTo(0);
+      } else {
+        state.outerController.animToTop();
+      }
+    } else {
+      for (final position in innerPositions) {
+        if (position.hasPixels && position.pixels > 0) {
+          position.animateTo(
+            0,
+            curve: Curves.easeInOut,
+            duration: const Duration(milliseconds: 500),
+          );
+        }
+      }
     }
   }
 
@@ -129,9 +152,9 @@ class HomeController extends GetxController
   }
 
   @override
-  void dispose() {
+  void onClose() {
     tabController.dispose();
-    super.dispose();
+    super.onClose();
   }
 
   Future<void> querySearchDefault() async {

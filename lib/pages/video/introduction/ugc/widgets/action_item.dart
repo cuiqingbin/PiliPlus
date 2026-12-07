@@ -101,6 +101,20 @@ class ActionItem extends StatelessWidget {
             : child,
       ),
     );
+    if (_isThumbsUp) {
+      final effectiveOnTap =
+          onTap ??
+          () {
+            onStartTriple!();
+            onCancelTriple!(true);
+          };
+      child = Semantics(
+        button: true,
+        selected: selectStatus,
+        onTap: effectiveOnTap,
+        child: child,
+      );
+    }
     return expand ? Expanded(child: child) : child;
   }
 

@@ -125,10 +125,17 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                   const SizedBox(height: 8),
                   _buildTitle(isLoading, isHorizontal, videoDetail),
                   const SizedBox(height: 8),
-                  Stack(
-                    clipBehavior: .none,
+                  Row(
                     children: [
-                      _buildInfo(videoDetail.stat, videoDetail.pubdate),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: .horizontal,
+                          child: _buildInfo(
+                            videoDetail.stat,
+                            videoDetail.pubdate,
+                          ),
+                        ),
+                      ),
                       if (introController.enableAi) _aiBtn,
                     ],
                   ),
@@ -463,7 +470,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     VideoStat? stat,
   ) {
     return SizedBox(
-      height: 48,
+      height: 28 + MediaQuery.textScalerOf(context).scale(20),
       child: Row(
         crossAxisAlignment: .start,
         children: [
@@ -472,6 +479,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               animation: introController.tripleAnimation,
               icon: const Icon(FontAwesomeIcons.thumbsUp),
               selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
+              onTap: introController.actionLikeVideo,
               selectStatus: introController.hasLike.value,
               semanticsLabel: '点赞',
               text: !isLoading ? NumUtils.numFormat(stat!.like) : null,
@@ -943,20 +951,31 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
           value: stat?.danmaku,
           color: colorScheme.outline,
         ),
-        Text(
-          DateFormatUtils.format(pubdate),
-          style: TextStyle(
-            fontSize: 12,
-            color: colorScheme.outline,
-          ),
+        Row(
+          mainAxisSize: .min,
+          children: [
+            Text(
+              DateFormatUtils.format(pubdate),
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.outline,
+              ),
+            ),
+            Obx(
+              () => MineController.anonymity.value
+                  ? Padding(
+                      padding: const .only(left: 10),
+                      child: Icon(
+                        MdiIcons.incognito,
+                        size: 15,
+                        color: colorScheme.outline,
+                        semanticLabel: '无痕',
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
         ),
-        if (MineController.anonymity.value)
-          Icon(
-            MdiIcons.incognito,
-            size: 15,
-            color: colorScheme.outline,
-            semanticLabel: '无痕',
-          ),
         if (introController.isShowOnlineTotal)
           Obx(
             () => Text(
@@ -968,33 +987,31 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     );
   }
 
-  Widget get _aiBtn => Positioned(
-    right: 8,
-    child: Center(
-      child: GestureDetector(
-        behavior: .opaque,
-        onTap: () async {
-          if (introController.aiConclusionResult == null) {
-            await introController.aiConclusion();
+  Widget get _aiBtn => Padding(
+    padding: const .symmetric(horizontal: 8),
+    child: GestureDetector(
+      behavior: .opaque,
+      onTap: () async {
+        if (introController.aiConclusionResult == null) {
+          await introController.aiConclusion();
+        }
+        if (introController.aiConclusionResult case AiConclusionResult(
+          :final summary,
+          :final outline,
+        )) {
+          if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
+            widget.showAiBottomSheet();
+          } else {
+            SmartDialog.showToast("当前视频不支持AI视频总结");
           }
-          if (introController.aiConclusionResult case AiConclusionResult(
-            :final summary,
-            :final outline,
-          )) {
-            if (summary?.isNotEmpty == true || outline?.isNotEmpty == true) {
-              widget.showAiBottomSheet();
-            } else {
-              SmartDialog.showToast("当前视频不支持AI视频总结");
-            }
-          }
-        },
-        child: Image.asset(
-          semanticLabel: 'AI总结',
-          Assets.ai,
-          height: 18,
-          width: 18,
-          cacheHeight: 18.cacheSize(context),
-        ),
+        }
+      },
+      child: Image.asset(
+        semanticLabel: 'AI总结',
+        Assets.ai,
+        height: 18,
+        width: 18,
+        cacheHeight: 18.cacheSize(context),
       ),
     ),
   );

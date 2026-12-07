@@ -109,15 +109,22 @@ class _PlDanmakuState extends State<PlDanmaku> {
     if (currentPosition == latestAddedPosition) {
       return;
     }
+    final int startPosition =
+        latestAddedPosition >= 0 &&
+            currentPosition > latestAddedPosition &&
+            currentPosition - latestAddedPosition <= 1000
+        ? latestAddedPosition + 100
+        : currentPosition;
     latestAddedPosition = currentPosition;
 
-    List<DanmakuElem>? currentDanmakuList = _plDanmakuController
-        .getCurrentDanmaku(currentPosition);
-    if (currentDanmakuList != null) {
-      final blockColorful = DanmakuOptions.blockColorful;
-      final danmakuWeight = DanmakuOptions.danmakuWeight;
-      for (DanmakuElem e in currentDanmakuList) {
-        if (e.weight < danmakuWeight) return;
+    final blockColorful = DanmakuOptions.blockColorful;
+    final danmakuWeight = DanmakuOptions.danmakuWeight;
+    for (int pos = startPosition; pos <= currentPosition; pos += 100) {
+      final List<DanmakuElem>? currentDanmakuList = _plDanmakuController
+          .getCurrentDanmaku(pos);
+      if (currentDanmakuList == null) continue;
+      for (final DanmakuElem e in currentDanmakuList) {
+        if (e.weight < danmakuWeight) continue;
         if (e.mode == 7) {
           try {
             _controller!.addDanmaku(
@@ -163,6 +170,9 @@ class _PlDanmakuState extends State<PlDanmaku> {
     playerController
       ..removePositionListener(videoPositionListen)
       ..removeStatusLister(playerListener);
+    if (identical(playerController.danmakuController, _controller)) {
+      playerController.danmakuController = null;
+    }
     _plDanmakuController.dispose();
     _controller = null;
     super.dispose();

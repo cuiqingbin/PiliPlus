@@ -11,6 +11,7 @@ import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/dimension_ext.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -80,6 +81,7 @@ class VideoCardV extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.of(context);
     void onLongPress() => imageSaveDialog(
       title: videoItem.title,
       cover: videoItem.cover,
@@ -89,7 +91,9 @@ class VideoCardV extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Material(
-          color: Theme.of(context).colorScheme.surface,
+          color: colorScheme.isDark
+              ? colorScheme.surfaceContainer
+              : colorScheme.surface,
           borderRadius: Style.mdRadius,
           clipBehavior: .hardEdge,
           child: InkWell(
@@ -138,79 +142,81 @@ class VideoCardV extends StatelessWidget {
                 height: maxHeight,
                 borderRadius: .zero,
               ),
-                const Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: .topCenter,
-                        end: .bottomCenter,
-                        colors: [Colors.transparent, Colors.black54],
-                      ),
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: .topCenter,
+                      end: .bottomCenter,
+                      colors: [Colors.transparent, Colors.black54],
                     ),
-                    child: SizedBox(height: 36),
                   ),
+                  child: SizedBox(height: 36),
                 ),
-                Positioned(
-                  left: 6,
-                  right: 6,
-                  bottom: 5,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: ClipRect(
-                          child: Row(
-                            children: [
+              ),
+              Positioned(
+                left: 6,
+                right: 6,
+                bottom: 5,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: .horizontal,
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Row(
+                          children: [
+                            StatWidget(
+                              type: .play,
+                              value: videoItem.stat.view,
+                              color: Colors.white,
+                              iconSize: 13,
+                              fontSize: 11,
+                            ),
+                            if (!isLive && videoItem.goto != 'picture') ...[
+                              const SizedBox(width: 8),
                               StatWidget(
-                                type: .play,
-                                value: videoItem.stat.view,
+                                type: .danmaku,
+                                value: videoItem.stat.danmu,
                                 color: Colors.white,
                                 iconSize: 13,
                                 fontSize: 11,
                               ),
-                              if (videoItem.goto != 'picture') ...[
-                                const SizedBox(width: 8),
-                                StatWidget(
-                                  type: .danmaku,
-                                  value: videoItem.stat.danmu,
-                                  color: Colors.white,
-                                  iconSize: 13,
-                                  fontSize: 11,
-                                ),
-                              ],
                             ],
-                          ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      if (isLive)
-                        const PBadge(
-                          text: '直播',
-                          isStack: false,
-                          size: .small,
-                          type: .primary,
-                          fontSize: 10,
-                          padding: .symmetric(horizontal: 4, vertical: 1.5),
-                        )
-                      else if (videoItem.duration > 0)
-                        PBadge(
-                          text: DurationUtils.formatDuration(
-                            videoItem.duration,
-                          ),
-                          isStack: false,
-                          size: .small,
-                          type: .gray,
-                          fontSize: 10,
-                          padding: const .symmetric(
-                            horizontal: 4,
-                            vertical: 1.5,
-                          ),
+                    ),
+                    const SizedBox(width: 4),
+                    if (isLive)
+                      const PBadge(
+                        text: '直播',
+                        isStack: false,
+                        size: .small,
+                        type: .primary,
+                        fontSize: 10,
+                        padding: .symmetric(horizontal: 4, vertical: 1.5),
+                      )
+                    else if (videoItem.duration > 0)
+                      PBadge(
+                        text: DurationUtils.formatDuration(
+                          videoItem.duration,
                         ),
-                    ],
-                  ),
+                        isStack: false,
+                        size: .small,
+                        type: .gray,
+                        fontSize: 10,
+                        padding: const .symmetric(
+                          horizontal: 4,
+                          vertical: 1.5,
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           );
         },

@@ -8,7 +8,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
-class ZanButtonGrpc extends StatelessWidget {
+class ZanButtonGrpc extends StatefulWidget {
   const ZanButtonGrpc({
     super.key,
     required this.replyItem,
@@ -16,93 +16,101 @@ class ZanButtonGrpc extends StatelessWidget {
 
   final ReplyInfo replyItem;
 
-  Future<void> onHateReply(
-    BuildContext context,
-    bool isProcessing,
-    VoidCallback onDone, {
+  @override
+  State<ZanButtonGrpc> createState() => _ZanButtonGrpcState();
+}
+
+class _ZanButtonGrpcState extends State<ZanButtonGrpc> {
+  bool _isProcessing = false;
+
+  ReplyInfo get replyItem => widget.replyItem;
+
+  Future<void> onHateReply({
     required bool isLike,
     required bool isDislike,
   }) async {
-    if (isProcessing) {
+    if (_isProcessing) {
       return;
     }
-    isProcessing = true;
-    feedBack();
-    final int oid = replyItem.oid.toInt();
-    final int rpid = replyItem.id.toInt();
-    // 1 已点赞 2 不喜欢 0 未操作
-    final int action = isDislike ? 0 : 2;
-    final res = await ReplyHttp.hateReply(
-      type: replyItem.type.toInt(),
-      action: action == 2 ? 1 : 0,
-      oid: oid,
-      rpid: rpid,
-    );
-    // SmartDialog.dismiss();
-    if (res.isSuccess) {
-      SmartDialog.showToast(isDislike ? '取消踩' : '点踩成功');
-      if (action == 2) {
-        if (isLike) replyItem.like -= $fixnum.Int64.ONE;
-        replyItem.replyControl.action = $fixnum.Int64.TWO;
+    _isProcessing = true;
+    try {
+      feedBack();
+      final int oid = replyItem.oid.toInt();
+      final int rpid = replyItem.id.toInt();
+      // 1 已点赞 2 不喜欢 0 未操作
+      final int action = isDislike ? 0 : 2;
+      final res = await ReplyHttp.hateReply(
+        type: replyItem.type.toInt(),
+        action: action == 2 ? 1 : 0,
+        oid: oid,
+        rpid: rpid,
+      );
+      // SmartDialog.dismiss();
+      if (res.isSuccess) {
+        SmartDialog.showToast(isDislike ? '取消踩' : '点踩成功');
+        if (action == 2) {
+          if (isLike) replyItem.like -= $fixnum.Int64.ONE;
+          replyItem.replyControl.action = $fixnum.Int64.TWO;
+        } else {
+          replyItem.replyControl.action = $fixnum.Int64.ZERO;
+        }
+        if (mounted) {
+          setState(() {});
+        }
       } else {
-        replyItem.replyControl.action = $fixnum.Int64.ZERO;
+        res.toast();
       }
-      if (context.mounted) {
-        (context as Element?)?.markNeedsBuild();
-      }
-    } else {
-      res.toast();
+    } finally {
+      _isProcessing = false;
     }
-    onDone();
   }
 
   // 评论点赞
-  Future<void> onLikeReply(
-    BuildContext context,
-    bool isProcessing,
-    VoidCallback onDone, {
+  Future<void> onLikeReply({
     required bool isLike,
     required bool isDislike,
   }) async {
-    if (isProcessing) {
+    if (_isProcessing) {
       return;
     }
-    isProcessing = true;
-    feedBack();
-    final int oid = replyItem.oid.toInt();
-    final int rpid = replyItem.id.toInt();
-    // 1 已点赞 2 不喜欢 0 未操作
-    final int action = isLike ? 0 : 1;
-    final res = await ReplyHttp.likeReply(
-      type: replyItem.type.toInt(),
-      oid: oid,
-      rpid: rpid,
-      action: action,
-    );
-    if (res.isSuccess) {
-      SmartDialog.showToast(isLike ? '取消赞' : '点赞成功');
-      if (action == 1) {
-        replyItem
-          ..like += $fixnum.Int64.ONE
-          ..replyControl.action = $fixnum.Int64.ONE;
+    _isProcessing = true;
+    try {
+      feedBack();
+      final int oid = replyItem.oid.toInt();
+      final int rpid = replyItem.id.toInt();
+      // 1 已点赞 2 不喜欢 0 未操作
+      final int action = isLike ? 0 : 1;
+      final res = await ReplyHttp.likeReply(
+        type: replyItem.type.toInt(),
+        oid: oid,
+        rpid: rpid,
+        action: action,
+      );
+      if (res.isSuccess) {
+        SmartDialog.showToast(isLike ? '取消赞' : '点赞成功');
+        if (action == 1) {
+          replyItem
+            ..like += $fixnum.Int64.ONE
+            ..replyControl.action = $fixnum.Int64.ONE;
+        } else {
+          replyItem
+            ..like -= $fixnum.Int64.ONE
+            ..replyControl.action = $fixnum.Int64.ZERO;
+        }
+        if (mounted) {
+          setState(() {});
+        }
       } else {
-        replyItem
-          ..like -= $fixnum.Int64.ONE
-          ..replyControl.action = $fixnum.Int64.ZERO;
+        res.toast();
       }
-      if (context.mounted) {
-        (context as Element?)?.markNeedsBuild();
-      }
-    } else {
-      res.toast();
+    } finally {
+      _isProcessing = false;
     }
-    onDone();
   }
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    late bool isProcessing = false;
     final action = replyItem.replyControl.action;
     final isLike = action == $fixnum.Int64.ONE;
     final isDislike = action == $fixnum.Int64.TWO;
@@ -121,9 +129,6 @@ class ZanButtonGrpc extends StatelessWidget {
           child: TextButton(
             style: style,
             onPressed: () => onLikeReply(
-              context,
-              isProcessing,
-              () => isProcessing = false,
               isLike: isLike,
               isDislike: isDislike,
             ),
@@ -159,9 +164,6 @@ class ZanButtonGrpc extends StatelessWidget {
               minimumSize: WidgetStatePropertyAll(.square(40)),
             ),
             onPressed: () => onHateReply(
-              context,
-              isProcessing,
-              () => isProcessing = false,
               isLike: isLike,
               isDislike: isDislike,
             ),

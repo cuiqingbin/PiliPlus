@@ -18,7 +18,12 @@ import 'package:material_ui/material_ui.dart';
 abstract final class Update {
   // 检查更新
   static Future<void> checkUpdate([bool isAuto = true]) async {
-    if (kDebugMode) return;
+    if (kDebugMode) {
+      if (!isAuto) {
+        SmartDialog.showToast('调试模式不检查更新');
+      }
+      return;
+    }
     SmartDialog.dismiss();
     try {
       final res = await Request().get(
@@ -28,15 +33,22 @@ abstract final class Update {
           extra: {'account': const NoAccount()},
         ),
       );
-      if (res.data is Map || res.data.isEmpty) {
+      if (res.data is! List || (res.data as List).isEmpty) {
         if (!isAuto) {
           SmartDialog.showToast('检查更新失败，GitHub接口未返回数据，请检查网络');
         }
         return;
       }
-      final data = res.data[0];
+      final releases = (res.data as List).whereType<Map>();
+      final data =
+          releases.firstWhere(
+            (e) => e['draft'] != true && e['prerelease'] != true,
+            orElse: () => releases.first,
+          );
+      final createdAt = data['created_at'];
+      if (createdAt is! String) return;
       final int latest =
-          DateTime.parse(data['created_at']).millisecondsSinceEpoch ~/ 1000;
+          DateTime.parse(createdAt).millisecondsSinceEpoch ~/ 1000;
       if (BuildConfig.buildTime >= latest) {
         if (!isAuto) {
           SmartDialog.showToast('已是最新版本');
@@ -120,17 +132,22 @@ abstract final class Update {
     SmartDialog.dismiss();
     try {
       void download(String plat) {
-        if (data['assets'].isNotEmpty) {
-          for (Map<String, dynamic> i in data['assets']) {
-            final String name = i['name'];
-            if (name.contains(plat) &&
-                (ext == null || ext.isEmpty ? true : name.endsWith(ext))) {
-              PageUtils.launchURL(i['browser_download_url']);
+        final assets = data['assets'];
+        if (assets is List && assets.isNotEmpty) {
+          for (final item in assets) {
+            if (item is! Map) continue;
+            final name = item['name'];
+            final url = item['browser_download_url'];
+            if (name is String &&
+                url is String &&
+                name.contains(plat) &&
+                (ext == null || ext.isEmpty || name.endsWith(ext))) {
+              PageUtils.launchURL(url);
               return;
             }
           }
-          throw UnsupportedError('platform not found: $plat');
         }
+        throw UnsupportedError('platform not found: $plat');
       }
 
       if (Platform.isAndroid) {

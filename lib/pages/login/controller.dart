@@ -12,6 +12,7 @@ import 'package:PiliPlus/models/login/model.dart';
 import 'package:PiliPlus/pages/login/geetest/geetest_webview_dialog.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
+import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:dio/dio.dart';
@@ -167,20 +168,33 @@ class LoginPageController extends GetxController
           extra: {'account': AnonymousAccount()},
         ),
       );
-      if (result.data['code'] == 0) {
+      if (result.data is Map && result.data['code'] == 0) {
         try {
-          await LoginAccount(
-            BiliCookieJar.fromJson(
-              Map.fromEntries(
-                cookieTextController.text.split(';').map((item) {
-                  final list = item.split('=');
-                  return MapEntry(list.first, list.skip(1).join());
-                }),
-              ),
-            ),
+          final cookieMap = parseCookieString(cookieTextController.text);
+          if (!cookieMap.containsKey('SESSDATA') ||
+              !cookieMap.containsKey('bili_jct') ||
+              !cookieMap.containsKey('DedeUserID')) {
+            SmartDialog.showToast('Cookie 缺少必要字段 (SESSDATA/bili_jct/DedeUserID)');
+            return;
+          }
+          final midStr = cookieMap['DedeUserID']!;
+          final existingType = Accounts.account.get(midStr)?.type;
+          final account = LoginAccount(
+            BiliCookieJar.fromJson(cookieMap),
             null,
             null,
-          ).onChange();
+            existingType != null ? Set<AccountType>.of(existingType) : null,
+          );
+          await account.onChange();
+          for (int i = 0; i < AccountType.values.length; i++) {
+            if (Accounts.accountMode[i].mid == account.mid) {
+              Accounts.accountMode[i] = account;
+            }
+          }
+          if (account.type.contains(AccountType.main)) {
+            await LoginUtils.onLoginMain();
+            await LoginUtils.setWebCookie();
+          }
           if (!Accounts.main.isLogin) await switchAccountDialog(Get.context!);
           SmartDialog.showToast('登录成功');
           Get.back();
@@ -193,6 +207,22 @@ class LoginPageController extends GetxController
     } catch (e) {
       SmartDialog.showToast("获取哔哩哔哩用户信息失败，可前往账号管理重试");
     }
+  }
+
+  static Map<String, String> parseCookieString(String rawCookie) {
+    final result = <String, String>{};
+    for (final item in rawCookie.split(';')) {
+      final trimmed = item.trim();
+      if (trimmed.isEmpty) continue;
+      final eqIndex = trimmed.indexOf('=');
+      if (eqIndex <= 0) continue;
+      final key = trimmed.substring(0, eqIndex).trim();
+      final value = trimmed.substring(eqIndex + 1).trim();
+      if (key.isNotEmpty) {
+        result[key] = value;
+      }
+    }
+    return result;
   }
 
   // app端密码登录
@@ -619,16 +649,30 @@ class LoginPageController extends GetxController
   }
 
   Future<void> setAccount(Map tokenInfo, List cookieInfo) async {
-    final account = LoginAccount(
+    final tempAccount = LoginAccount(
       BiliCookieJar.fromList(cookieInfo),
       tokenInfo['access_token'],
       tokenInfo['refresh_token'],
     );
-    await Future.wait([?account.onChange(), AnonymousAccount().delete()]);
+    final midStr = tempAccount.mid.toString();
+    final preservedTypes = <AccountType>{
+      ...?Accounts.account.get(midStr)?.type,
+    };
     for (int i = 0; i < AccountType.values.length; i++) {
-      if (Accounts.accountMode[i].mid == account.mid) {
-        Accounts.accountMode[i] = account;
+      if (Accounts.accountMode[i].mid == tempAccount.mid) {
+        preservedTypes.add(AccountType.values[i]);
       }
+    }
+    tempAccount.type.addAll(preservedTypes);
+    await Future.wait([?tempAccount.onChange(), AnonymousAccount().delete()]);
+    for (int i = 0; i < AccountType.values.length; i++) {
+      if (Accounts.accountMode[i].mid == tempAccount.mid) {
+        Accounts.accountMode[i] = tempAccount;
+      }
+    }
+    if (preservedTypes.contains(AccountType.main)) {
+      await LoginUtils.onLoginMain();
+      await LoginUtils.setWebCookie();
     }
     if (Accounts.main.isLogin) {
       SmartDialog.showToast('登录成功');

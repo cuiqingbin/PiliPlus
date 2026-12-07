@@ -71,7 +71,7 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
         void setOptions() => danmakuController?.updateOption(
           DanmakuOptions.get(
             notFullscreen: !isFullScreen,
-            speed: plPlayerController.playbackSpeed,
+            speed: isLive ? 1.0 : plPlayerController.playbackSpeed,
           ),
         );
 

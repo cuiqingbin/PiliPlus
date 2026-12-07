@@ -34,6 +34,9 @@ class _HomePageState extends CommonPageState<HomePage>
       _homeController.hideTopBar && !_homeController.useNestedHeader;
 
   @override
+  bool get isNested => _homeController.useNestedHeader;
+
+  @override
   bool get wantKeepAlive => true;
 
   @override

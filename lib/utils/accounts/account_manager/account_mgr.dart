@@ -62,9 +62,20 @@ class AccountManager extends Interceptor {
       return handler.next(options);
     }
 
-    options.headers
-      ..addAll(account.headers)
-      ..['referer'] ??= HttpString.baseUrl;
+    final uriHost = options.uri.host.toLowerCase();
+    final isBiliHost =
+        uriHost == 'bilibili.com' ||
+        uriHost.endsWith('.bilibili.com') ||
+        uriHost.endsWith('.biliapi.net') ||
+        uriHost.endsWith('.biliapi.com');
+
+    if (isBiliHost) {
+      options.headers
+        ..addAll(account.headers)
+        ..['referer'] ??= HttpString.baseUrl;
+    } else {
+      options.headers['referer'] ??= HttpString.baseUrl;
+    }
 
     // app端不需要管理cookie
     if (isApp) {
@@ -86,13 +97,21 @@ class AccountManager extends Interceptor {
           .then((cookies) {
             final previousCookies =
                 options.headers[HttpHeaders.cookieHeader] as String?;
-            final newCookies = getCookies([
-              ...?previousCookies
-                  ?.split(';')
-                  .where((e) => e.isNotEmpty)
-                  .map(Cookie.fromSetCookieValue),
-              ...cookies,
-            ]);
+            final merged = <String, Cookie>{};
+            if (previousCookies != null && previousCookies.isNotEmpty) {
+              for (final raw in previousCookies.split(';')) {
+                final trimmed = raw.trim();
+                if (trimmed.isEmpty) continue;
+                try {
+                  final c = Cookie.fromSetCookieValue(trimmed);
+                  merged[c.name] = c;
+                } catch (_) {}
+              }
+            }
+            for (final c in cookies) {
+              merged[c.name] = c;
+            }
+            final newCookies = getCookies(merged.values.toList());
             options.headers[HttpHeaders.cookieHeader] = newCookies.isNotEmpty
                 ? newCookies
                 : '';
@@ -160,6 +179,8 @@ class AccountManager extends Interceptor {
     return handler.next(err);
   }
 
+  static String sanitizeUrl(Uri uri) => uri.replace(query: '', fragment: '').toString();
+
   static void toast(DioException err) {
     const skipShow = [
       'heartbeat',
@@ -172,13 +193,15 @@ class AccountManager extends Interceptor {
       'biliimg.com',
       'site/getCoin',
     ];
-    String url = err.requestOptions.uri.toString();
-    if (kDebugMode) debugPrint('🌹🌹ApiInterceptor: $url\n$err');
-    if (skipShow.any(url.contains) ||
-        (url.contains('skipSegments') && err.requestOptions.method == 'GET')) {
+    final uri = err.requestOptions.uri;
+    final cleanUrl = sanitizeUrl(uri);
+    if (kDebugMode) debugPrint('🌹🌹ApiInterceptor: $cleanUrl\n$err');
+    if (skipShow.any(cleanUrl.contains) ||
+        (cleanUrl.contains('skipSegments') &&
+            err.requestOptions.method == 'GET')) {
       // skip
     } else {
-      dioError(err).then((res) => SmartDialog.showToast(res + url));
+      dioError(err).then((res) => SmartDialog.showToast('$res ($cleanUrl)'));
     }
   }
 
@@ -215,7 +238,7 @@ class AccountManager extends Interceptor {
   }
 
   static bool _skipCookie(String path) {
-    return path.startsWith(blockServer) ||
+    return (blockServer.isNotEmpty && path.startsWith(blockServer)) ||
         path.contains('hdslb.com') ||
         path.contains('biliimg.com');
   }

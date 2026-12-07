@@ -126,12 +126,16 @@ abstract final class ImageUtils {
         }
       } else {
         if (!silentDownImg) SmartDialog.showLoading(msg: '正在保存');
-        await saveFileImg(
-          filePath: videoPath,
-          fileName: videoName,
-          type: FileType.video,
-          needToast: true,
-        );
+        try {
+          await saveFileImg(
+            filePath: videoPath,
+            fileName: videoName,
+            type: FileType.video,
+            needToast: true,
+          );
+        } finally {
+          await File(videoPath).tryDel();
+        }
       }
       return true;
     } catch (err) {
@@ -160,7 +164,6 @@ abstract final class ImageUtils {
         result = await Future.wait(
           futures,
           eagerError: true,
-          cleanUp: (successValue) => successValue.$1.tryDel(),
         );
       } catch (e) {
         SmartDialog.showToast('保存失败');
@@ -186,7 +189,7 @@ abstract final class ImageUtils {
         }
         await Future.wait([
           for (final (src, name) in result)
-            src.moveOrCopy(path.join(dst, name)),
+            src.copy(path.join(dst, name)),
         ]);
       }
       SmartDialog.showToast(' 已保存 ');
@@ -207,27 +210,47 @@ abstract final class ImageUtils {
     return src.http2https;
   }
 
+  static int? _quantizeWidth(int? width) {
+    if (width == null || width <= 0) return null;
+    if (width <= 120) return 120;
+    if (width <= 240) return 240;
+    if (width <= 360) return 360;
+    if (width <= 480) return 480;
+    if (width <= 720) return 720;
+    if (width <= 1080) return 1080;
+    return null;
+  }
+
   static final _thumbRegex = RegExp(
     r'(@(\d+[a-z]_?)*)(\..*)?$',
     caseSensitive: false,
   );
-  static String thumbnailUrl(String? src, [int maxQuality = 1]) {
+  static String thumbnailUrl(
+    String? src, [
+    int maxQuality = 1,
+    int? cacheWidth,
+  ]) {
     if (src != null && maxQuality != 100) {
       maxQuality = math.max(maxQuality, GlobalData().imgQuality);
+      final resizeW = src.contains('hdslb.com') ? _quantizeWidth(cacheWidth) : null;
+      final widthPrefix = resizeW != null ? '${resizeW}w_' : '';
       bool hasMatch = false;
       src = src.splitMapJoin(
         _thumbRegex,
         onMatch: (match) {
           hasMatch = true;
           String suffix = match.group(3) ?? '.webp';
-          return '${match.group(1)}_${maxQuality}q$suffix';
+          final existing = match.group(1)!;
+          final hasW = existing.contains('w') || existing.contains('W');
+          final sep = (existing == '@' || existing.endsWith('_')) ? '' : '_';
+          return '$existing$sep${hasW ? '' : widthPrefix}${maxQuality}q$suffix';
         },
         onNonMatch: (String str) {
           return str;
         },
       );
       if (!hasMatch) {
-        src += '@${maxQuality}q.webp';
+        src += '@$widthPrefix${maxQuality}q.webp';
       }
     }
     return src.http2https;

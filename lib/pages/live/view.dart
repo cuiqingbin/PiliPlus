@@ -39,45 +39,61 @@ class _LivePageState extends State<LivePage>
   @override
   bool get wantKeepAlive => true;
 
+  TextScaler? _textScaler;
   late TextScaler textScaler;
+  late SliverGridDelegateWithExtentAndRatio gridDelegate;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    textScaler = MediaQuery.textScalerOf(context);
+    final newTextScaler = MediaQuery.textScalerOf(context);
+    if (_textScaler != newTextScaler) {
+      _textScaler = textScaler = newTextScaler;
+      gridDelegate = SliverGridDelegateWithExtentAndRatio(
+        mainAxisSpacing: Style.cardSpace,
+        crossAxisSpacing: Style.cardSpace,
+        maxCrossAxisExtent: Grid.smallCardWidth,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: textScaler.scale(90),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final ThemeData theme = Theme.of(context);
-    return Container(
-      clipBehavior: Clip.hardEdge,
-      margin: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
-      decoration: const BoxDecoration(borderRadius: Style.mdRadius),
-      child: refreshIndicator(
-        onRefresh: controller.onRefresh,
-        isClampingScrollPhysics: HomeNestedScope.of(context),
-        child: CustomScrollView(
-          controller: HomeNestedScope.controllerFor(
-            context,
-            controller.scrollController,
-          ),
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.only(
-                top: Style.cardSpace,
-                bottom: 100,
-              ),
-              sliver: SliverMainAxisGroup(
-                slivers: [
-                  Obx(() => _buildTop(theme, controller.topState.value)),
-                  Obx(() => _buildBody(theme, controller.loadingState.value)),
-                ],
-              ),
+    return ColoredBox(
+      color: theme.isDark ? theme.colorScheme.surface : Style.feedBackground,
+      child: Container(
+        clipBehavior: Clip.hardEdge,
+        margin: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
+        decoration: const BoxDecoration(borderRadius: Style.mdRadius),
+        child: refreshIndicator(
+          onRefresh: controller.onRefresh,
+          isClampingScrollPhysics: HomeNestedScope.of(context),
+          child: CustomScrollView(
+            controller: HomeNestedScope.controllerFor(
+              context,
+              controller.scrollController,
             ),
-          ],
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.only(
+                  top: Style.cardSpace,
+                  bottom: 100,
+                ),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    Obx(() => _buildTop(theme, controller.topState.value)),
+                    Obx(() => _buildBody(theme, controller.loadingState.value)),
+                    controller.buildLoadMoreFooter(),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -180,14 +196,6 @@ class _LivePageState extends State<LivePage>
       ],
     );
   }
-
-  late final gridDelegate = SliverGridDelegateWithExtentAndRatio(
-    mainAxisSpacing: Style.cardSpace,
-    crossAxisSpacing: Style.cardSpace,
-    maxCrossAxisExtent: Grid.smallCardWidth,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: textScaler.scale(90),
-  );
 
   Widget _buildBody(ThemeData theme, LoadingState<List?> loadingState) {
     return switch (loadingState) {

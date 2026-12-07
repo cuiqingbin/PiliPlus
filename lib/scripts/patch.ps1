@@ -2,8 +2,10 @@ param(
     [string]$platform = ""
 )
 
-git config --global user.name "ci"
-git config --global user.email "example@example.com"
+if ($env:CI -eq "true") {
+    git config --global user.name "ci"
+    git config --global user.email "example@example.com"
+}
 
 # TODO: remove
 # https://github.com/flutter/flutter/issues/182281

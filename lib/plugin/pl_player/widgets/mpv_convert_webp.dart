@@ -21,6 +21,8 @@ class MpvConvertWebp {
   final _completer = Completer<bool>();
 
   bool _success = false;
+  bool _disposed = false;
+  bool _ctxInitialized = false;
 
   final String url;
   final String outFile;
@@ -38,7 +40,16 @@ class MpvConvertWebp {
     this.preset = WebpPreset.def,
   }) : duration = end - start;
 
+  void _destroyCtx() {
+    if (_ctxInitialized) {
+      _ctxInitialized = false;
+      Initializer.dispose(_ctx);
+      _mpv.mpv_terminate_destroy(_ctx);
+    }
+  }
+
   Future<void> _init() async {
+    if (_disposed) return;
     final enableHA = Pref.enableHA;
     _ctx = await Initializer.create(
       _mpv,
@@ -56,6 +67,11 @@ class MpvConvertWebp {
         if (enableHA) 'hwdec': '${Pref.hardwareDecoding},auto-copy', // transcode only support copy
       },
     );
+    _ctxInitialized = true;
+    if (_disposed) {
+      _destroyCtx();
+      return;
+    }
     _mpv.mpv_request_event(
       _ctx,
       generated.mpv_event_id.MPV_EVENT_VIDEO_RECONFIG,
@@ -76,18 +92,27 @@ class MpvConvertWebp {
   }
 
   void dispose() {
-    Initializer.dispose(_ctx);
-    _mpv.mpv_terminate_destroy(_ctx);
+    if (_disposed) return;
+    _disposed = true;
+    _destroyCtx();
     if (!_completer.isCompleted) _completer.complete(false);
   }
 
   Future<bool> convert() async {
-    await _init();
-    _command(['loadfile', url]);
+    try {
+      await _init();
+      if (_disposed || !_ctxInitialized) return false;
+      _command(['loadfile', url]);
+    } catch (e) {
+      if (kDebugMode) debugPrint('WebpConvert init error: $e');
+      dispose();
+      return false;
+    }
     return _completer.future;
   }
 
   Future<void>? _onEvent(Pointer<generated.mpv_event> event) {
+    if (_disposed) return null;
     switch (event.ref.event_id) {
       case generated.mpv_event_id.MPV_EVENT_PROPERTY_CHANGE:
         final prop = event.ref.data.cast<generated.mpv_event_property>().ref;
@@ -113,7 +138,7 @@ class MpvConvertWebp {
         break;
       case generated.mpv_event_id.MPV_EVENT_SHUTDOWN:
         progress?.value = 1;
-        _completer.complete(_success);
+        if (!_completer.isCompleted) _completer.complete(_success);
         dispose();
         break;
     }

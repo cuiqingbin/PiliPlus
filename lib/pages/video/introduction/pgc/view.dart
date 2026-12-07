@@ -48,6 +48,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
   late final PgcIntroController introController;
   late final VideoDetailController videoDetailCtr;
   late ColorScheme colorScheme;
+  late TextScaler textScaler;
 
   @override
   void initState() {
@@ -63,6 +64,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     colorScheme = ColorScheme.of(context);
+    textScaler = MediaQuery.textScalerOf(context);
   }
 
   @override
@@ -303,7 +305,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
         ),
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          height: 153,
+          height: max(153.0, textScaler.scale(153)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -315,6 +317,8 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               Expanded(
                 child: Text(
                   '简介：${item.evaluate}',
+                  maxLines: isPortrait ? 3 : 4,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13, color: colorScheme.outline),
                 ),
               ),
@@ -399,7 +403,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
 
   Widget actionGrid(PgcStat stat, PgcIntroController introController) {
     return SizedBox(
-      height: 48,
+      height: 28 + textScaler.scale(20),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -408,6 +412,7 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               animation: introController.tripleAnimation,
               icon: const Icon(FontAwesomeIcons.thumbsUp),
               selectIcon: const Icon(FontAwesomeIcons.solidThumbsUp),
+              onTap: introController.actionLikeVideo,
               selectStatus: introController.hasLike.value,
               semanticsLabel: '点赞',
               text: NumUtils.numFormat(stat.like),

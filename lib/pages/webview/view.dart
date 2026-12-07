@@ -410,7 +410,9 @@ document.addEventListener('click', function(e) {
                   algorithmicDarkeningAllowed: true,
                   useShouldOverrideUrlLoading: true,
                   userAgent: userAgent,
-                  mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+                  mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
+                  allowFileAccess: false,
+                  allowContentAccess: false,
                 ),
                 initialUrlRequest: URLRequest(
                   url: WebUri.uri(Uri.tryParse(_currentUrl) ?? Uri()),
@@ -428,9 +430,11 @@ document.addEventListener('click', function(e) {
                       callback: (args) async {
                         WebUri? uri = await controller.getUrl();
                         if (uri != null) {
-                          String? oid = uri.queryParameters['oid'];
+                          final oid = int.tryParse(
+                            uri.queryParameters['oid'] ?? '',
+                          );
                           if (oid != null) {
-                            PiliScheme.videoPush(int.parse(oid), null);
+                            PiliScheme.videoPush(oid, null);
                           }
                         }
                       },
@@ -531,7 +535,7 @@ document.styleSheets[0].insertRule('#app__display-area > div.control-panel {disp
                     return ajaxRequest
                       ..data = ajaxRequest.data.toString().replaceFirst(
                         '&title=--&',
-                        '&title=${widget.title}&',
+                        '&title=${Uri.encodeQueryComponent(widget.title!)}&',
                       );
                   }
                   return null;

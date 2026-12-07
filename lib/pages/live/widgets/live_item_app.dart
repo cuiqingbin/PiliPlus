@@ -33,11 +33,13 @@ class LiveCardVApp extends StatelessWidget {
     return Stack(
       children: [
         Card(
+          clipBehavior: .hardEdge,
+          shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
           child: InkWell(
             onTap: () => PageUtils.toLiveRoom(item.roomid),
             onLongPress: onLongPress,
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-            borderRadius: const .all(.circular(12)),
+            borderRadius: Style.mdRadius,
             child: Column(
               crossAxisAlignment: .start,
               children: [
@@ -51,7 +53,7 @@ class LiveCardVApp extends StatelessWidget {
                           src: showFirstFrame ? item.systemCover : item.cover,
                           width: boxConstraints.maxWidth,
                           height: boxConstraints.maxHeight,
-                          borderRadius: const .vertical(top: .circular(12)),
+                          borderRadius: const .vertical(top: Style.imgRadius),
                         ),
                         Positioned(
                           left: 0,
@@ -169,15 +171,20 @@ class LiveCardVApp extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            Text(
-              item.uname.toString(),
-              textAlign: TextAlign.start,
-              style: TextStyle(
-                fontSize: theme.textTheme.labelMedium!.fontSize,
-                color: theme.colorScheme.outline,
+            Padding(
+              padding: EdgeInsets.only(
+                right: !item.feedback.isNullOrEmpty ? 20 : 0,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              child: Text(
+                item.uname.toString(),
+                textAlign: TextAlign.start,
+                style: TextStyle(
+                  fontSize: theme.textTheme.labelMedium!.fontSize,
+                  color: theme.colorScheme.outline,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -198,11 +205,16 @@ class LiveCardVApp extends StatelessWidget {
         ),
       ),
       child: Row(
+        spacing: 4,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            item.areaName.toString(),
-            style: const TextStyle(fontSize: 11, color: Colors.white),
+          Flexible(
+            child: Text(
+              item.areaName.toString(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.white),
+            ),
           ),
           if (item.watchedShow?.textLarge case final textLarge?)
             Text(

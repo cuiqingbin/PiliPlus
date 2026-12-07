@@ -22,6 +22,9 @@ class UpPanel extends StatefulWidget {
   final FollowUpModel upData;
   final DynamicsController dynamicsController;
 
+  static double itemHeight(BuildContext context) =>
+      48.0 + MediaQuery.textScalerOf(context).scale(28);
+
   @override
   State<UpPanel> createState() => _UpPanelState();
 }
@@ -38,6 +41,10 @@ class _UpPanelState extends State<UpPanel> {
     final upData = widget.upData;
     final upList = upData.upList;
     final liveList = upData.liveUsers?.items;
+    final itemHeight = UpPanel.itemHeight(context);
+    final liveBtnHeight = isTop
+        ? itemHeight
+        : 32.0 + MediaQuery.textScalerOf(context).scale(28);
     return CustomScrollView(
       scrollDirection: isTop ? .horizontal : .vertical,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -52,7 +59,7 @@ class _UpPanelState extends State<UpPanel> {
             onSecondaryTap: PlatformUtils.isMobile ? null : toFollowPage,
             child: Container(
               alignment: .center,
-              height: isTop ? 76 : 60,
+              height: liveBtnHeight,
               padding: isTop ? const .only(left: 12, right: 6) : null,
               child: Text.rich(
                 textAlign: .center,
@@ -98,11 +105,15 @@ class _UpPanelState extends State<UpPanel> {
           SliverList.builder(
             itemCount: liveList.length,
             itemBuilder: (context, index) {
-              return upItemBuild(theme, liveList[index]);
+              return upItemBuild(theme, liveList[index], itemHeight);
             },
           ),
         SliverToBoxAdapter(
-          child: upItemBuild(theme, UpItem(face: '', uname: '全部动态', mid: -1)),
+          child: upItemBuild(
+            theme,
+            UpItem(face: '', uname: '全部动态', mid: -1),
+            itemHeight,
+          ),
         ),
         SliverToBoxAdapter(
           child: Obx(
@@ -113,6 +124,7 @@ class _UpPanelState extends State<UpPanel> {
                 face: controller.accountService.face.value,
                 mid: Accounts.main.mid,
               ),
+              itemHeight,
             ),
           ),
         ),
@@ -120,7 +132,7 @@ class _UpPanelState extends State<UpPanel> {
           SliverList.builder(
             itemCount: upList.length,
             itemBuilder: (context, index) {
-              return upItemBuild(theme, upList[index]);
+              return upItemBuild(theme, upList[index], itemHeight);
             },
           ),
         if (!isTop) const SliverToBoxAdapter(child: SizedBox(height: 200)),
@@ -134,7 +146,7 @@ class _UpPanelState extends State<UpPanel> {
     setState(() {});
   }
 
-  Widget upItemBuild(ThemeData theme, UpItem item) {
+  Widget upItemBuild(ThemeData theme, UpItem item, double itemHeight) {
     final currentMid = controller.currentMid;
     final isLive = item is LiveUserItem;
     final isCurrent = isLive || currentMid == item.mid || currentMid == -1;
@@ -147,14 +159,13 @@ class _UpPanelState extends State<UpPanel> {
       avatar = DecoratedBox(
         decoration: const BoxDecoration(
           shape: .circle,
-          color: Color(0xFFEC5D85),
+          color: Color(0xFFFB4B80),
         ),
         child: Image.asset(
           width: 38,
           height: 38,
           cacheWidth: 38.cacheSize(context),
           Assets.logo2,
-          color: Colors.white,
         ),
       );
     } else {
@@ -203,7 +214,7 @@ class _UpPanelState extends State<UpPanel> {
     }
 
     return SizedBox(
-      height: 76,
+      height: itemHeight,
       width: isTop ? 70 : null,
       child: InkWell(
         onTap: () {
@@ -219,28 +230,32 @@ class _UpPanelState extends State<UpPanel> {
         onSecondaryTap: !isAll && !PlatformUtils.isMobile ? toMemberPage : null,
         child: Opacity(
           opacity: isCurrent ? 1 : 0.6,
-          child: Column(
-            spacing: 4,
-            mainAxisSize: .min,
-            mainAxisAlignment: .center,
-            children: [
-              avatar,
-              Padding(
-                padding: const .symmetric(horizontal: 4),
-                child: Text(
-                  isTop ? '${item.uname}\n' : item.uname!,
-                  maxLines: 2,
-                  textAlign: .center,
-                  style: TextStyle(
-                    color: currentMid == item.mid
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.outline,
-                    height: 1.1,
-                    fontSize: 12.5,
+          child: Padding(
+            padding: isTop ? const .only(top: 4) : .zero,
+            child: Column(
+              spacing: 4,
+              mainAxisSize: .min,
+              mainAxisAlignment: isTop ? .start : .center,
+              children: [
+                avatar,
+                Padding(
+                  padding: const .symmetric(horizontal: 4),
+                  child: Text(
+                    item.uname ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: .center,
+                    style: TextStyle(
+                      color: currentMid == item.mid
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.outline,
+                      height: 1.1,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:PiliPlus/utils/json_file_handler.dart';
-import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:catcher_2/utils/log_printer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
@@ -33,7 +32,7 @@ abstract final class LoggerUtils {
 
   static Future<bool> clearLogs() async {
     try {
-      if (Pref.enableLog) {
+      if (JsonFileHandler.isInitialized) {
         await JsonFileHandler.add(
           (raf) => raf.setPosition(0).then((raf) => raf.truncate(0)),
         );

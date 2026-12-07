@@ -24,6 +24,7 @@ import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/json_file_handler.dart';
+import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -94,7 +95,10 @@ Future<void> _initAppPath() async {
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
-  await _initAppPath();
+  await Future.wait([
+    _initAppPath(),
+    _initTmpPath(),
+  ]);
   try {
     await GStorage.init();
   } catch (e) {
@@ -103,39 +107,51 @@ void main() async {
     DeviceUtils.exitApp();
   }
   ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
+
+  JsonFileHandler? fileHandler;
   await Future.wait([
     _initDownPath(),
-    _initTmpPath(),
     CacheManager.ensureInitialized(),
     ?FontUtils.init(),
+    if (Pref.dynamicColor) MyApp.initPlatformState(),
+    if (Pref.enableLog)
+      JsonFileHandler.init().then((v) => fileHandler = v),
+    if (PlatformUtils.isMobile) ...[
+      if (Pref.horizontalScreen) ?fullMode() else ?portraitUpMode(),
+      setupServiceLocator(),
+      if (Platform.isIOS) IOSPipHelper.init(),
+    ] else if (Platform.isMacOS)
+      setupServiceLocator(),
   ]);
+  if (Platform.isAndroid) MaxScreenSize.init();
+
   Get
     ..lazyPut(AccountService.new)
     ..lazyPut(DownloadService.new);
   HttpOverrides.global = _CustomHttpOverrides();
 
-  if (PlatformUtils.isMobile) {
-    if (Platform.isAndroid) MaxScreenSize.init();
-    await Future.wait([
-      if (Pref.horizontalScreen) ?fullMode() else ?portraitUpMode(),
-      setupServiceLocator(),
-      if (Platform.isIOS) IOSPipHelper.init(),
-    ]);
-  } else if (Platform.isWindows) {
-    if (await WebViewEnvironment.getAvailableVersion() != null) {
-      webViewEnvironment = await WebViewEnvironment.create(
-        settings: WebViewEnvironmentSettings(
-          userDataFolder: path.join(appSupportDirPath, 'flutter_inappwebview'),
-        ),
-      );
-    }
-  } else if (Platform.isMacOS) {
-    await setupServiceLocator();
+  if (Platform.isWindows) {
+    // Initialize Edge WebView2 in background so it does not block first frame.
+    WebViewEnvironment.getAvailableVersion().then((ver) async {
+      if (ver != null) {
+        webViewEnvironment = await WebViewEnvironment.create(
+          settings: WebViewEnvironmentSettings(
+            userDataFolder: path.join(
+              appSupportDirPath,
+              'flutter_inappwebview',
+            ),
+          ),
+        );
+      }
+    }).ignore();
   }
 
   Request();
-  Request.setCookie();
-  RequestUtils.syncHistoryStatus();
+  Request.setCookie(deferWebCookie: true);
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    LoginUtils.setWebCookie();
+    RequestUtils.syncHistoryStatus();
+  });
 
   SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
 
@@ -169,10 +185,6 @@ void main() async {
     }
   }
 
-  if (Pref.dynamicColor) {
-    await MyApp.initPlatformState();
-  }
-
   if (Pref.enableLog) {
     // 异常捕获 logo记录
     final customParameters = {
@@ -184,7 +196,6 @@ void main() async {
       'MPV Api Version':
           '${NativePlayer.apiVersion >> 16}.${NativePlayer.apiVersion & 0xFFFF}',
     };
-    final fileHandler = await JsonFileHandler.init();
 
     Catcher2(
       [?fileHandler, const ConsoleHandler()],
@@ -222,6 +233,11 @@ void main() async {
 
 KeyEventResult _onKeyEvent(KeyEvent event) {
   if (event is KeyDownEvent && event.logicalKey == .escape) {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext?.widget is EditableText) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      return .handled;
+    }
     _onBack();
     return .handled;
   }
@@ -242,8 +258,8 @@ void _onBack() {
     }
   }
 
-  final navigator = Get.key.currentState!;
-  if (navigator.canPop()) {
+  final navigator = Get.key.currentState;
+  if (navigator != null && navigator.canPop()) {
     navigator.pop();
   }
 }

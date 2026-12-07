@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show exit, Platform;
 import 'dart:math' as math;
 
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
@@ -45,6 +44,17 @@ class PlayerFocus extends StatelessWidget {
   Widget build(BuildContext context) {
     return Focus(
       autofocus: true,
+      onFocusChange: (hasFocus) {
+        if (!hasFocus) {
+          plPlayerController.cancelLongPressTimer();
+          if (plPlayerController.longPressStatus.value) {
+            plPlayerController.setLongPressStatus(false);
+          }
+          if (introController?.isTripling ?? false) {
+            introController!.onCancelTriple();
+          }
+        }
+      },
       onKeyEvent: (node, event) {
         final handled = _handleKey(context, event);
         if (handled || _shouldHandle(event.logicalKey)) {
@@ -60,13 +70,19 @@ class PlayerFocus extends StatelessWidget {
   bool get hasPlayer => plPlayerController.videoPlayerController != null;
 
   void _setVolume({required bool isIncrease}) {
+    final wasMuted = plPlayerController.isMuted;
     final volume = isIncrease
         ? math.min(
             plPlayerController.maxVolume,
             plPlayerController.volume.value + 0.1,
           )
         : math.max(0.0, plPlayerController.volume.value - 0.1);
-    plPlayerController.setVolume(volume);
+    if (wasMuted && volume == plPlayerController.volume.value) {
+      plPlayerController.videoPlayerController?.setVolume(volume * 100);
+    }
+    plPlayerController
+      ..isMuted = false
+      ..setVolume(volume);
   }
 
   void _updateVolume(KeyEvent event, {required bool isIncrease}) {
@@ -91,10 +107,7 @@ class PlayerFocus extends StatelessWidget {
     final isKeyQ = key == LogicalKeyboardKey.keyQ;
     if (isKeyQ || key == LogicalKeyboardKey.keyR) {
       if (HardwareKeyboard.instance.isMetaPressed) {
-        if (isKeyQ && Platform.isMacOS) {
-          exit(0);
-        }
-        return true;
+        return false;
       }
       if (event is KeyDownEvent) {
         if (plPlayerController.isLive) {
@@ -195,7 +208,7 @@ class PlayerFocus extends StatelessWidget {
         case LogicalKeyboardKey.keyM:
           if (hasPlayer) {
             final isMuted = !plPlayerController.isMuted;
-            plPlayerController.videoPlayerController!.setVolume(
+            plPlayerController.videoPlayerController?.setVolume(
               isMuted ? 0 : plPlayerController.volume.value * 100,
             );
             plPlayerController.isMuted = isMuted;
@@ -249,7 +262,7 @@ class PlayerFocus extends StatelessWidget {
 
           case LogicalKeyboardKey.keyW:
             if (HardwareKeyboard.instance.isMetaPressed) {
-              return true;
+              return false;
             }
             introController?.actionCoinVideo();
             return true;

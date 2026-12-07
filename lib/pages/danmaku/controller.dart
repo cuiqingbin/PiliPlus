@@ -1,5 +1,6 @@
 import 'dart:collection';
 import 'dart:io' show File;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart';
 import 'package:PiliPlus/grpc/dm.dart';
@@ -10,6 +11,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:path/path.dart' as path;
 
 class PlDanmakuController {
@@ -29,14 +31,16 @@ class PlDanmakuController {
   final Map<int, List<DanmakuElem>> _dmSegMap = HashMap();
   // 已请求的段落标记
   late final Set<int> _requestedSeg = HashSet();
+  bool _disposed = false;
 
   void dispose() {
+    _disposed = true;
     _dmSegMap.clear();
     _requestedSeg.clear();
   }
 
   Future<void> queryDanmaku(int segmentIndex) async {
-    if (_isFileSource) {
+    if (_disposed || _isFileSource) {
       return;
     }
     if (_requestedSeg.contains(segmentIndex)) {
@@ -47,6 +51,7 @@ class PlDanmakuController {
       cid: _cid,
       segmentIndex: segmentIndex + 1,
     );
+    if (_disposed) return;
 
     if (res case Success(:final response)) {
       if (response.state == 1) {
@@ -59,7 +64,7 @@ class PlDanmakuController {
   }
 
   void handleDanmaku(List<DanmakuElem> elems) {
-    if (elems.isEmpty) return;
+    if (_disposed || elems.isEmpty) return;
     final uniques = HashMap<String, DanmakuElem>();
 
     final filters = _plPlayerController.filters;
@@ -91,6 +96,7 @@ class PlDanmakuController {
   }
 
   List<DanmakuElem>? getCurrentDanmaku(int progress) {
+    if (_disposed) return null;
     if (_isFileSource) {
       initFileDmIfNeeded();
     } else {
@@ -106,24 +112,35 @@ class PlDanmakuController {
   bool _fileDmLoaded = false;
 
   void initFileDmIfNeeded() {
-    if (_fileDmLoaded) return;
+    if (_disposed || _fileDmLoaded) return;
     _fileDmLoaded = true;
     _initFileDm();
   }
 
+  static const int _computeThresholdBytes = 64 * 1024;
+
+  static List<DanmakuElem> _parseDanmakuBuffer(Uint8List bytes) =>
+      DmSegMobileReply.fromBuffer(bytes).elems;
+
   @pragma('vm:notify-debugger-on-exception')
   Future<void> _initFileDm() async {
     try {
+      if (_disposed) return;
+      final dataSource = _plPlayerController.dataSource;
+      if (dataSource is! FileSource) return;
       final file = File(
         path.join(
-          (_plPlayerController.dataSource as FileSource).dir,
+          dataSource.dir,
           PathUtils.danmakuName,
         ),
       );
       if (!file.existsSync()) return;
       final bytes = await file.readAsBytes();
-      if (bytes.isEmpty) return;
-      final elem = DmSegMobileReply.fromBuffer(bytes).elems;
+      if (_disposed || bytes.isEmpty) return;
+      final elem = bytes.length > _computeThresholdBytes
+          ? await compute(_parseDanmakuBuffer, bytes)
+          : _parseDanmakuBuffer(bytes);
+      if (_disposed) return;
       handleDanmaku(elem);
     } catch (e, s) {
       Utils.reportError(e, s);

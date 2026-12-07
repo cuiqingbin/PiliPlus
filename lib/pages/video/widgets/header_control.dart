@@ -332,7 +332,7 @@ class HeaderControlState extends State<HeaderControl>
   @override
   late final PlPlayerController plPlayerController = widget.controller;
   late final VideoDetailController videoDetailCtr = widget.videoDetailCtr;
-  late final PlayUrlModel videoInfo = videoDetailCtr.data;
+  PlayUrlModel get videoInfo => videoDetailCtr.data;
   static const TextStyle subTitleStyle = TextStyle(fontSize: 12);
   static const TextStyle titleStyle = TextStyle(fontSize: 14);
 
@@ -724,7 +724,7 @@ class HeaderControlState extends State<HeaderControl>
                         final file = result.xFile;
                         final path = file.path;
                         final name = file.name;
-                        final length = videoDetailCtr.subtitles.length;
+                        final ({bool isData, String id}) vttEntry;
                         if (name.endsWith('.json') || name.endsWith('.bcc')) {
                           final file = File(path);
                           final stream = file.openRead().transform(
@@ -742,16 +742,12 @@ class HeaderControlState extends State<HeaderControl>
                             jsonDecode(sub)['body'],
                           );
                           if (!mounted) return;
-                          videoDetailCtr.vttSubtitles[length] = (
-                            isData: true,
-                            id: sub,
-                          );
+                          vttEntry = (isData: true, id: sub);
                         } else {
-                          videoDetailCtr.vttSubtitles[length] = (
-                            isData: false,
-                            id: path,
-                          );
+                          vttEntry = (isData: false, id: path);
                         }
+                        final length = videoDetailCtr.subtitles.length;
+                        videoDetailCtr.vttSubtitles[length] = vttEntry;
                         videoDetailCtr.subtitles.add(
                           Subtitle(
                             lan: '',
@@ -1587,7 +1583,7 @@ class HeaderControlState extends State<HeaderControl>
       itemCount: list.length,
       itemBuilder: (context, index) {
         final item = list[index];
-        final extra = item.content.extra! as VideoDanmaku;
+        final extra = item.content.extra;
         return ListTile(
           dense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1596,62 +1592,74 @@ class HeaderControlState extends State<HeaderControl>
             item.content.text,
             style: const TextStyle(fontSize: 14),
           ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Builder(
-                builder: (context) => Stack(
-                  clipBehavior: Clip.none,
+          trailing: extra is VideoDanmaku
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    iconButton(
-                      onPressed: () async {
-                        if (await HeaderControl.likeDanmaku(
-                              extra,
-                              plPlayerController.cid!,
-                            ) &&
-                            context.mounted) {
-                          (context as Element).markNeedsBuild();
-                        }
-                      },
-                      icon: extra.isLike
-                          ? const Icon(CustomIcons.player_dm_tip_like_solid)
-                          : const Icon(CustomIcons.player_dm_tip_like),
-                    ),
-                    if (extra.like > 0)
-                      Positioned(
-                        left: 24.5,
-                        top: 1.5,
-                        child: Text(
-                          extra.like.toString(),
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            letterSpacing: 0,
-                            // fontWeight: FontWeight.bold,
+                    Builder(
+                      builder: (context) => Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          iconButton(
+                            onPressed: () async {
+                              final cid = plPlayerController.cid;
+                              if (cid != null &&
+                                  await HeaderControl.likeDanmaku(
+                                    extra,
+                                    cid,
+                                  ) &&
+                                  context.mounted) {
+                                (context as Element).markNeedsBuild();
+                              }
+                            },
+                            icon: extra.isLike
+                                ? const Icon(
+                                    CustomIcons.player_dm_tip_like_solid,
+                                  )
+                                : const Icon(CustomIcons.player_dm_tip_like),
                           ),
+                          if (extra.like > 0)
+                            Positioned(
+                              left: 24.5,
+                              top: 1.5,
+                              child: Text(
+                                extra.like.toString(),
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  letterSpacing: 0,
+                                  // fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (item.content.selfSend)
+                      iconButton(
+                        onPressed: () async {
+                          final cid = plPlayerController.cid;
+                          if (cid != null &&
+                              await HeaderControl.deleteDanmaku(
+                                extra.id,
+                                cid,
+                              )) {
+                            item.expired = true;
+                          }
+                        },
+                        icon: const Icon(CustomIcons.player_dm_tip_recall),
+                      )
+                    else
+                      iconButton(
+                        onPressed: () => HeaderControl.reportDanmaku(
+                          context,
+                          extra: extra,
+                          ctr: plPlayerController,
                         ),
+                        icon: const Icon(CustomIcons.player_dm_tip_back),
                       ),
                   ],
-                ),
-              ),
-              if (item.content.selfSend)
-                iconButton(
-                  onPressed: () => HeaderControl.deleteDanmaku(
-                    extra.id,
-                    plPlayerController.cid!,
-                  ).then((_) => item.expired = true),
-                  icon: const Icon(CustomIcons.player_dm_tip_recall),
                 )
-              else
-                iconButton(
-                  onPressed: () => HeaderControl.reportDanmaku(
-                    context,
-                    extra: extra,
-                    ctr: plPlayerController,
-                  ),
-                  icon: const Icon(CustomIcons.player_dm_tip_back),
-                ),
-            ],
-          ),
+              : null,
         );
       },
     );

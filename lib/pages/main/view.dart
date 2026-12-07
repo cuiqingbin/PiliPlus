@@ -7,6 +7,7 @@ import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/main_layout.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -45,10 +46,8 @@ class _MainAppState extends PopScopeState<MainApp>
   void initState() {
     super.initState();
     addObserverMobile(this);
-    if (Platform.isMacOS) {
-      HardwareKeyboard.instance.addHandler(_handleKeyEvent);
-    }
     if (PlatformUtils.isDesktop) {
+      HardwareKeyboard.instance.addHandler(_handleKeyEvent);
       WindowController.instance.init();
       TrayController.instance.init();
     }
@@ -106,10 +105,8 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   void dispose() {
-    if (Platform.isMacOS) {
-      HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
-    }
     if (PlatformUtils.isDesktop) {
+      HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
       WindowController.instance.dispose();
       TrayController.instance.dispose();
     }
@@ -120,10 +117,15 @@ class _MainAppState extends PopScopeState<MainApp>
   }
 
   bool _handleKeyEvent(KeyEvent event) {
-    return event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.keyR &&
-        HardwareKeyboard.instance.isMetaPressed &&
-        _mainController.refreshRecommendations();
+    if (event is! KeyDownEvent) return false;
+    final key = event.logicalKey;
+    final isRefresh = Platform.isMacOS
+        ? key == LogicalKeyboardKey.keyR &&
+              HardwareKeyboard.instance.isMetaPressed
+        : key == LogicalKeyboardKey.f5 ||
+              (key == LogicalKeyboardKey.keyR &&
+                  HardwareKeyboard.instance.isControlPressed);
+    return isRefresh && _mainController.refreshRecommendations();
   }
 
   @pragma('vm:prefer-inline')
@@ -170,22 +172,25 @@ class _MainAppState extends PopScopeState<MainApp>
           ),
         );
       } else if (_mainController.enableMYBar) {
-        bottomNav = Obx(
-          () => NavigationBar(
-            height: 50,
-            maintainBottomViewPadding: true,
-            indicatorColor: Colors.transparent,
-            onDestinationSelected: _mainController.setIndex,
-            selectedIndex: _mainController.selectedIndex.value,
-            destinations: _mainController.navigationBars
-                .map(
-                  (e) => NavigationDestination(
-                    label: e.label,
-                    icon: _buildIcon(type: e),
-                    selectedIcon: _buildIcon(type: e, selected: true),
-                  ),
-                )
-                .toList(),
+        bottomNav = MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.2,
+          child: Obx(
+            () => NavigationBar(
+              height: 50,
+              maintainBottomViewPadding: true,
+              indicatorColor: Colors.transparent,
+              onDestinationSelected: _mainController.setIndex,
+              selectedIndex: _mainController.selectedIndex.value,
+              destinations: _mainController.navigationBars
+                  .map(
+                    (e) => NavigationDestination(
+                      label: e.label,
+                      icon: _buildIcon(type: e),
+                      selectedIcon: _buildIcon(type: e, selected: true),
+                    ),
+                  )
+                  .toList(),
+            ),
           ),
         );
       } else {
@@ -408,7 +413,16 @@ class _MainAppState extends PopScopeState<MainApp>
             Icons.search_outlined,
             semanticLabel: '搜索',
           ),
-          onPressed: () => Get.toNamed('/search'),
+          onPressed: () {
+            Map<String, String>? parameters;
+            if (Get.isRegistered<HomeController>()) {
+              final homeCtr = Get.find<HomeController>();
+              if (homeCtr.enableSearchWord) {
+                parameters = {'hintText': homeCtr.defaultSearch.value};
+              }
+            }
+            Get.toNamed('/search', parameters: parameters);
+          },
         ),
       ],
     );

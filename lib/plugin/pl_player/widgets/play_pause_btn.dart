@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit/media_kit.dart';
 
 class PlayOrPauseButton extends StatefulWidget {
   final PlPlayerController plPlayerController;
@@ -19,19 +19,15 @@ class PlayOrPauseButton extends StatefulWidget {
 class PlayOrPauseButtonState extends State<PlayOrPauseButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController controller;
-  late final StreamSubscription<bool> subscription;
-  late Player player;
+  StreamSubscription<bool>? _subscription;
 
-  @override
-  void initState() {
-    super.initState();
-    player = widget.plPlayerController.videoPlayerController!;
-    controller = AnimationController(
-      vsync: this,
-      value: player.state.playing ? 1 : 0,
-      duration: const Duration(milliseconds: 200),
-    );
-    subscription = player.stream.playing.listen((playing) {
+  bool get _isPlaying =>
+      widget.plPlayerController.videoPlayerController?.state.playing ??
+      widget.plPlayerController.isPlayingRx.value;
+
+  void _subscribe() {
+    _subscription?.cancel();
+    _subscription = widget.plPlayerController.isPlayingRx.listen((playing) {
       if (playing) {
         controller.forward();
       } else {
@@ -41,8 +37,28 @@ class PlayOrPauseButtonState extends State<PlayOrPauseButton>
   }
 
   @override
+  void initState() {
+    super.initState();
+    controller = AnimationController(
+      vsync: this,
+      value: _isPlaying ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+    );
+    _subscribe();
+  }
+
+  @override
+  void didUpdateWidget(PlayOrPauseButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.plPlayerController != widget.plPlayerController) {
+      controller.value = _isPlaying ? 1 : 0;
+      _subscribe();
+    }
+  }
+
+  @override
   void dispose() {
-    subscription.cancel();
+    _subscription?.cancel();
     controller.dispose();
     super.dispose();
   }
@@ -56,12 +72,16 @@ class PlayOrPauseButtonState extends State<PlayOrPauseButton>
         behavior: HitTestBehavior.opaque,
         onTap: widget.plPlayerController.onDoubleTapCenter,
         child: Center(
-          child: AnimatedIcon(
-            semanticLabel: player.state.playing ? '暂停' : '播放',
-            progress: controller,
-            icon: AnimatedIcons.play_pause,
-            color: Colors.white,
-            size: 20,
+          child: Obx(
+            () => AnimatedIcon(
+              semanticLabel: widget.plPlayerController.isPlayingRx.value
+                  ? '暂停'
+                  : '播放',
+              progress: controller,
+              icon: AnimatedIcons.play_pause,
+              color: Colors.white,
+              size: 20,
+            ),
           ),
         ),
       ),

@@ -94,6 +94,10 @@ class ReplyItemGrpc extends StatelessWidget {
 
   static final _voteRegExp = RegExp(r"^\{vote:\d+?\}$");
   static final _timeRegExp = RegExp(r'^(?:\d+[:：])?\d+[:：]\d+$');
+  static final _baseMessageRegExp = RegExp(
+    r'(?:\d+[:：])?\d+[:：]\d+|\{vote:\d+?\}|'
+    '${Constants.urlRegex.pattern}',
+  );
   static bool enableWordRe = Pref.enableWordRe;
   static int? replyLengthLimit = Pref.replyLengthLimit;
 
@@ -730,13 +734,12 @@ class ReplyItemGrpc extends StatelessWidget {
       ...content.atNameToMid.keys.map((e) => '@$e'),
       ...urlKeys,
     ];
-    String patternStr = [
-      ...specialTokens.map(RegExp.escape),
-      r'(?:\d+[:：])?\d+[:：]\d+',
-      r'\{vote:\d+?\}',
-      Constants.urlRegex.pattern,
-    ].join('|');
-    final RegExp pattern = RegExp(patternStr);
+    final RegExp pattern = specialTokens.isEmpty
+        ? _baseMessageRegExp
+        : RegExp(
+            '${specialTokens.map(RegExp.escape).join('|')}|'
+            '${_baseMessageRegExp.pattern}',
+          );
 
     late List<String> matchedUrls = [];
 
@@ -894,15 +897,17 @@ class ReplyItemGrpc extends StatelessWidget {
                       ..onTap = () {
                         // 跳转到指定位置
                         try {
-                          SmartDialog.showToast('跳转至：$matchStr');
+                          final tag =
+                              getTag?.call() ?? Get.arguments?['heroTag'];
                           Get.find<VideoDetailController>(
-                            tag: Get.arguments['heroTag'],
+                            tag: tag,
                           ).plPlayerController.seekTo(
                             Duration(
                               seconds: DurationUtils.parseDuration(matchStr),
                             ),
                             isSeek: false,
                           );
+                          SmartDialog.showToast('跳转至：$matchStr');
                         } catch (e) {
                           SmartDialog.showToast('跳转失败: $e');
                         }

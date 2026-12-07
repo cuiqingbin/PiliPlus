@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:PiliPlus/common/skeleton/dynamic_card.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -29,7 +31,7 @@ mixin DynMixin {
     mainAxisSpacing: 4,
     maxCrossAxisExtent: Grid.smallCardWidth * 2,
     childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: 50,
+    mainAxisExtent: 60,
   );
 
   Widget get dynSkeleton {
@@ -91,8 +93,10 @@ class SliverSimpleGridDelegateWithMaxCrossAxisExtent_
       return crossAxisCount!;
     }
     this.crossAxisExtent = crossAxisExtent;
-    crossAxisCount = (crossAxisExtent / (maxCrossAxisExtent + crossAxisSpacing))
-        .ceil();
+    crossAxisCount = max(
+      1,
+      (crossAxisExtent / (maxCrossAxisExtent + crossAxisSpacing)).ceil(),
+    );
     return crossAxisCount!;
   }
 

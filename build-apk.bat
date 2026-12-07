@@ -11,7 +11,7 @@ if not exist "pubspec.yaml" (
     goto :fail
 )
 if not exist "pili_release.json" (
-    echo [ERROR] 缺少 pili_release.json，Release 必须使用发布配置。
+    echo [ERROR] 缺少 pili_release.json，Release 必须使用发布配置（可先运行 pwsh lib\scripts\build.ps1 android 生成）。
     goto :fail
 )
 
@@ -39,42 +39,43 @@ if not defined FLUTTER (
     goto :fail
 )
 
-if exist "%USERPROFILE%\.jdks\corretto-21.0.11\bin\java.exe" (
-    set "JAVA_HOME=%USERPROFILE%\.jdks\corretto-21.0.11"
-    set "PATH=!JAVA_HOME!\bin;!PATH!"
-) else if exist "C:\Program Files\JetBrains\IntelliJ IDEA 2025.3.2\jbr\bin\java.exe" (
-    set "JAVA_HOME=C:\Program Files\JetBrains\IntelliJ IDEA 2025.3.2\jbr"
-    set "PATH=!JAVA_HOME!\bin;!PATH!"
+if not defined JAVA_HOME (
+    if exist "%USERPROFILE%\.jdks\corretto-21.0.11\bin\java.exe" (
+        set "JAVA_HOME=%USERPROFILE%\.jdks\corretto-21.0.11"
+        set "PATH=!JAVA_HOME!\bin;!PATH!"
+    ) else if exist "C:\Program Files\JetBrains\IntelliJ IDEA 2025.3.2\jbr\bin\java.exe" (
+        set "JAVA_HOME=C:\Program Files\JetBrains\IntelliJ IDEA 2025.3.2\jbr"
+        set "PATH=!JAVA_HOME!\bin;!PATH!"
+    )
 )
 
-echo Building PiliPlus APK (Release arm64-v8a)
+echo Building 哔哩哔哩 (PiliPlus) APK (Release arm64-v8a)
 echo Flutter: !FLUTTER!
 if defined JAVA_HOME echo JDK: !JAVA_HOME!
 echo.
 
-call "!FLUTTER!" build apk --release --target-platform android-arm64 --split-per-abi --dart-define-from-file=pili_release.json --no-pub
+set "FLUTTER_APK_DIR=%CD%\build\app\outputs\flutter-apk"
+set "SRC_APK=!FLUTTER_APK_DIR!\app-arm64-v8a-release.apk"
+set "APK=!FLUTTER_APK_DIR!\bilibili-lite-arm64-v8a-release.apk"
+if exist "!APK!" del /f /q "!APK!" >nul 2>&1
+
+call "!FLUTTER!" build apk --release --target-platform android-arm64 --split-per-abi --dart-define-from-file=pili_release.json
 set "BUILD_ERR=!errorlevel!"
 if not "!BUILD_ERR!"=="0" (
     echo [ERROR] 构建失败。
     goto :fail
 )
 
-set "FLUTTER_APK_DIR=%CD%\build\app\outputs\flutter-apk"
-set "GRADLE_APK_DIR=%CD%\build\app\outputs\apk\release"
-set "APK=!FLUTTER_APK_DIR!\bilibili-lite-arm64-v8a-release.apk"
-
-if exist "!GRADLE_APK_DIR!\bilibili-lite-arm64-v8a-release.apk" (
-    copy /y "!GRADLE_APK_DIR!\bilibili-lite-arm64-v8a-release.apk" "!APK!" >nul
-)
-if exist "!FLUTTER_APK_DIR!\app-arm64-v8a-release.apk" (
-    if not exist "!APK!" copy /y "!FLUTTER_APK_DIR!\app-arm64-v8a-release.apk" "!APK!" >nul
-    del /f /q "!FLUTTER_APK_DIR!\app-arm64-v8a-release.apk" >nul 2>&1
-)
-if not exist "!APK!" if exist "!GRADLE_APK_DIR!\bilibili-lite-arm64-v8a-release.apk" set "APK=!GRADLE_APK_DIR!\bilibili-lite-arm64-v8a-release.apk"
-if not exist "!APK!" (
-    echo [ERROR] 找不到 APK: !APK!
+if not exist "!SRC_APK!" (
+    echo [ERROR] 找不到构建产物: !SRC_APK!
     goto :fail
 )
+copy /y "!SRC_APK!" "!APK!" >nul
+if not "!errorlevel!"=="0" (
+    echo [ERROR] 复制 APK 失败: !APK!
+    goto :fail
+)
+del /f /q "!SRC_APK!" >nul 2>&1
 
 for %%F in ("!APK!") do set /a "APK_MB=%%~zF / 1048576"
 echo.

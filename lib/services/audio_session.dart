@@ -1,75 +1,113 @@
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/services/service_locator.dart';
 import 'package:audio_session/audio_session.dart';
 
 class AudioSessionHandler {
-  late AudioSession session;
+  Future<AudioSession>? _sessionFuture;
   bool _playInterrupted = false;
+  bool _isDucked = false;
 
-  Future<bool> setActive(bool active) {
+  Future<bool> setActive(bool active) async {
+    final session = await (_sessionFuture ??= _createSession());
     return session.setActive(active);
   }
 
-  AudioSessionHandler() {
-    initSession();
+  Future<void> initSession() async {
+    await (_sessionFuture ??= _createSession());
   }
 
-  Future<void> initSession() async {
-    session = await AudioSession.instance;
-    session.configure(const AudioSessionConfiguration.music());
+  void _setDuck(bool duck) {
+    final onDuck = videoPlayerServiceHandler?.onDuck;
+    if (onDuck != null) {
+      onDuck(duck);
+    } else {
+      PlPlayerController.setDuckVolumeIfExists(duck);
+    }
+  }
 
-    session.interruptionEventStream.listen((event) {
-      final playerStatus = PlPlayerController.getPlayerStatusIfExists();
-      // final player = PlPlayerController.getInstance();
-      if (event.begin) {
-        if (playerStatus != PlayerStatus.playing) return;
-        // if (!player.playerStatus.playing) return;
-        switch (event.type) {
-          case AudioInterruptionType.duck:
-            PlPlayerController.setVolumeIfExists(
-              (PlPlayerController.getVolumeIfExists() ?? 0) * 0.5,
-              showIndicator: false,
-            );
-            // player.setVolume(player.volume.value * 0.5);
-            break;
-          case AudioInterruptionType.pause:
-            PlPlayerController.pauseIfExists(isInterrupt: true);
-            // player.pause(isInterrupt: true);
-            _playInterrupted = true;
-            break;
-          case AudioInterruptionType.unknown:
-            PlPlayerController.pauseIfExists(isInterrupt: true);
-            // player.pause(isInterrupt: true);
-            _playInterrupted = true;
-            break;
-        }
-      } else {
-        switch (event.type) {
-          case AudioInterruptionType.duck:
-            PlPlayerController.setVolumeIfExists(
-              (PlPlayerController.getVolumeIfExists() ?? 0) * 2,
-              showIndicator: false,
-            );
-            // player.setVolume(player.volume.value * 2);
-            break;
-          case AudioInterruptionType.pause:
-            if (_playInterrupted) PlPlayerController.playIfExists();
-            //player.play();
-            break;
-          case AudioInterruptionType.unknown:
-            break;
-        }
-        _playInterrupted = false;
-      }
-    });
+  Future<AudioSession> _createSession() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
 
-    // 耳机拔出暂停
-    session.becomingNoisyEventStream.listen((_) {
-      PlPlayerController.pauseIfExists();
-      // final player = PlPlayerController.getInstance();
-      // if (player.playerStatus.playing) {
-      //   player.pause();
-      // }
-    });
+      session.interruptionEventStream.listen((event) {
+        final handler = videoPlayerServiceHandler;
+        if (event.begin) {
+          final isPlaying =
+              handler?.isPlaying ??
+              (PlPlayerController.getPlayerStatusIfExists() ==
+                  PlayerStatus.playing);
+          if (!isPlaying) return;
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              if (!_isDucked) {
+                _isDucked = true;
+                _setDuck(true);
+              }
+              break;
+            case AudioInterruptionType.pause:
+              if (handler != null) {
+                handler.pause(isInterrupt: true);
+              } else {
+                PlPlayerController.pauseIfExists(isInterrupt: true);
+              }
+              _playInterrupted = true;
+              break;
+            case AudioInterruptionType.unknown:
+              if (handler != null) {
+                handler.pause(isInterrupt: true);
+              } else {
+                PlPlayerController.pauseIfExists(isInterrupt: true);
+              }
+              _playInterrupted = true;
+              break;
+          }
+        } else {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              if (_isDucked) {
+                _isDucked = false;
+                _setDuck(false);
+              }
+              break;
+            case AudioInterruptionType.pause:
+              if (_isDucked) {
+                _isDucked = false;
+                _setDuck(false);
+              }
+              if (_playInterrupted) {
+                if (handler != null) {
+                  handler.play();
+                } else {
+                  PlPlayerController.playIfExists();
+                }
+              }
+              break;
+            case AudioInterruptionType.unknown:
+              if (_isDucked) {
+                _isDucked = false;
+                _setDuck(false);
+              }
+              break;
+          }
+          _playInterrupted = false;
+        }
+      });
+
+      // 耳机拔出暂停
+      session.becomingNoisyEventStream.listen((_) {
+        if (videoPlayerServiceHandler case final handler?) {
+          handler.pause();
+        } else {
+          PlPlayerController.pauseIfExists();
+        }
+      });
+
+      return session;
+    } catch (_) {
+      _sessionFuture = null;
+      rethrow;
+    }
   }
 }

@@ -59,7 +59,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       color: needBg ? colorScheme.surface : null,
       child: SizedBox(
         width: isTop ? null : 64,
-        height: isTop ? 76 : null,
+        height: isTop ? UpPanel.itemHeight(context) : null,
         child: NotificationListener<ScrollEndNotification>(
           onNotification: (notification) {
             final metrics = notification.metrics;

@@ -19,7 +19,7 @@ class CoinIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconTheme = IconTheme.of(context);
     final iconSize = size ?? iconTheme.size ?? 18;
-    final iconColor = iconTheme.color ?? color ?? const Color(0xFF61666D);
+    final iconColor = color ?? iconTheme.color ?? const Color(0xFF61666D);
     return SvgPicture.string(
       _svg,
       width: iconSize,

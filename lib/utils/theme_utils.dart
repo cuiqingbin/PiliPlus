@@ -77,13 +77,11 @@ abstract final class ThemeUtils {
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 50,
-        elevation: 0,
         shadowColor: Colors.transparent,
         backgroundColor: colorScheme.surface,
-        indicatorColor: Colors.transparent,
         overlayColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.pressed)) {
-            return colorScheme.vipColor.withValues(alpha: 0.08);
+            return colorScheme.primary.withValues(alpha: 0.08);
           }
           return Colors.transparent;
         }),
@@ -93,7 +91,7 @@ abstract final class ThemeUtils {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
             size: 22,
-            color: selected ? colorScheme.vipColor : colorScheme.outline,
+            color: selected ? colorScheme.primary : colorScheme.outline,
           );
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -102,17 +100,17 @@ abstract final class ThemeUtils {
             fontSize: 10,
             height: 1.2,
             fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-            color: selected ? colorScheme.vipColor : colorScheme.outline,
+            color: selected ? colorScheme.primary : colorScheme.outline,
           );
         }),
       ),
       tabBarTheme: TabBarThemeData(
-        labelColor: colorScheme.vipColor,
+        labelColor: colorScheme.primary,
         unselectedLabelColor: colorScheme.onSurfaceVariant,
-        indicatorColor: colorScheme.vipColor,
+        indicatorColor: colorScheme.primary,
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        selectedItemColor: colorScheme.vipColor,
+        selectedItemColor: colorScheme.primary,
         unselectedItemColor: colorScheme.outline,
         selectedLabelStyle: const TextStyle(fontSize: 10),
         unselectedLabelStyle: const TextStyle(fontSize: 10),

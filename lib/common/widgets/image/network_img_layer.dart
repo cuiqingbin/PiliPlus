@@ -50,6 +50,8 @@ class NetworkImgLayer extends StatelessWidget {
         return child;
       } else if (isAvatar) {
         return ClipOval(child: child);
+      } else if (borderRadius == BorderRadius.zero) {
+        return child;
       } else {
         return ClipRRect(borderRadius: borderRadius, child: child);
       }
@@ -65,14 +67,15 @@ class NetworkImgLayer extends StatelessWidget {
     required bool isAvatar,
   }) {
     int? memCacheWidth, memCacheHeight;
+    final targetWidth = width.isFinite ? width.cacheSize(context) : null;
     if (cacheWidth ?? width <= height) {
-      memCacheWidth = width.cacheSize(context);
+      memCacheWidth = targetWidth;
     } else {
       memCacheHeight = height.cacheSize(context);
     }
     return CachedNetworkImage(
       gaplessPlayback: true,
-      imageUrl: ImageUtils.thumbnailUrl(src, quality),
+      imageUrl: ImageUtils.thumbnailUrl(src, quality, targetWidth),
       width: width,
       height: height,
       memCacheWidth: memCacheWidth,

@@ -1,11 +1,11 @@
 import 'dart:convert';
+import 'dart:io' show gzip;
 import 'dart:typed_data';
 
 import 'package:PiliPlus/grpc/bilibili/rpc.pb.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
-import 'package:archive/archive.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, compute;
 import 'package:protobuf/protobuf.dart' show GeneratedMessage;
@@ -21,24 +21,30 @@ abstract final class GrpcReq {
 
   static Uint8List compressProtobuf(Uint8List proto) {
     final compress = proto.length > _gzipMinLength;
-    if (compress) {
-      proto = const GZipEncoder().encodeBytes(proto);
-    }
-    return Uint8List(5 + proto.length)
+    final List<int> payload = compress ? gzip.encode(proto) : proto;
+    return Uint8List(5 + payload.length)
       ..[0] = compress ? 1 : 0
-      ..buffer.asByteData(1, 4).setInt32(0, proto.length, Endian.big)
-      ..setAll(5, proto);
+      ..buffer.asByteData(1, 4).setUint32(0, payload.length, Endian.big)
+      ..setAll(5, payload);
   }
 
   static Uint8List decompressProtobuf(Uint8List data) {
-    final length = ByteData.sublistView(data, 1, 5).getInt32(0, Endian.big);
-
-    if (data[0] == 1) {
-      return const GZipDecoder().decodeBytes(
-        Uint8List.sublistView(data, 5, length + 5),
+    if (data.length < 5) {
+      throw FormatException('Invalid gRPC frame length: ${data.length}');
+    }
+    final length = ByteData.sublistView(data, 1, 5).getUint32(0, Endian.big);
+    if (5 + length > data.length) {
+      throw FormatException(
+        'Truncated gRPC frame: expected ${5 + length}, got ${data.length}',
       );
+    }
+
+    final payload = Uint8List.sublistView(data, 5, length + 5);
+    if (data[0] == 1) {
+      final decoded = gzip.decode(payload);
+      return decoded is Uint8List ? decoded : Uint8List.fromList(decoded);
     } else {
-      return Uint8List.sublistView(data, 5, length + 5);
+      return payload;
     }
   }
 

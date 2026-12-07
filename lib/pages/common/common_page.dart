@@ -12,6 +12,7 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T> {
   final _mainController = Get.find<MainController>();
 
   bool get needsCorrection => false;
+  bool get isNested => false;
 
   @override
   void initState() {
@@ -64,6 +65,7 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T> {
 
   bool onNotificationType2(ScrollNotification notification) {
     if (!_mainController.useBottomNav) return false;
+    if (isNested && notification.depth != 0) return false;
 
     final metrics = notification.metrics;
     if (metrics.axis == .horizontal) return false;

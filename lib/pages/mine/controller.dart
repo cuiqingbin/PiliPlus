@@ -59,6 +59,8 @@ class MineController extends GetxController with AccountMixin {
       onTap: () {
         if (isLogin) {
           Get.toNamed('/history');
+        } else {
+          SmartDialog.showToast('请先登录');
         }
       },
     ),
@@ -68,6 +70,8 @@ class MineController extends GetxController with AccountMixin {
       onTap: () {
         if (isLogin) {
           Get.toNamed('/subscription');
+        } else {
+          SmartDialog.showToast('请先登录');
         }
       },
     ),
@@ -77,6 +81,8 @@ class MineController extends GetxController with AccountMixin {
       onTap: () {
         if (isLogin) {
           Get.toNamed('/later');
+        } else {
+          SmartDialog.showToast('请先登录');
         }
       },
     ),
@@ -172,7 +178,6 @@ class MineController extends GetxController with AccountMixin {
       SmartDialog.show<bool>(
         clickMaskDismiss: false,
         usePenetrate: true,
-        displayTime: const Duration(seconds: 2),
         alignment: Alignment.bottomCenter,
         builder: (context) {
           final theme = Theme.of(context);
@@ -284,8 +289,12 @@ class MineController extends GetxController with AccountMixin {
   }
 
   void push(String name) {
-    late final mid = userInfo.value.mid;
-    if (isLogin && mid != null) {
+    if (!isLogin) {
+      SmartDialog.showToast('请先登录');
+      return;
+    }
+    final mid = userInfo.value.mid;
+    if (mid != null) {
       Get.toNamed('/$name?mid=$mid');
     }
   }

@@ -56,48 +56,55 @@ class BottomControl extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
             child: Obx(
-              () => Offstage(
-                offstage: !controller.showControls.value,
-                child: Stack(
+              () {
+                if (!controller.showControls.value) {
+                  return const SizedBox.shrink();
+                }
+                return Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.bottomCenter,
                   children: [
-                    Obx(
-                      () => ProgressBar(
-                        progress: controller.progress,
-                        buffered: controller.buffered.value,
-                        total: controller.duration.value,
-                        progressBarColor: progressPink,
-                        baseBarColor: PlayerProgressStyle.background,
-                        bufferedBarColor: PlayerProgressStyle.buffered,
-                        thumbColor: PlayerProgressStyle.thumb,
-                        thumbGlowColor: PlayerProgressStyle.thumbGlow,
-                        barHeight: PlayerProgressStyle.barHeight,
-                        thumbRadius: PlayerProgressStyle.thumbRadius,
-                        thumbGlowRadius: PlayerProgressStyle.thumbGlowRadius,
-                        thumbShape: ProgressThumbShape.biliTv,
-                        onDragStart: onDragStart,
-                        onDragUpdate: onDragUpdate,
-                        onSeek: onSeek,
-                      ),
-                    ),
-                    if (controller.enableBlock &&
-                        videoDetailController.segmentProgressList.isNotEmpty)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: SegmentProgressBar(
-                          height: PlayerProgressStyle.barHeight,
-                          segments: videoDetailController.segmentProgressList,
+                    Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        if (controller.enableBlock &&
+                            videoDetailController
+                                .segmentProgressList
+                                .isNotEmpty)
+                          SegmentProgressBar(
+                            height: PlayerProgressStyle.barHeight,
+                            segments: videoDetailController.segmentProgressList,
+                          ),
+                        Obx(
+                          () => ProgressBar(
+                            progress: controller.progress,
+                            buffered: controller.buffered.value,
+                            total: controller.duration.value,
+                            progressBarColor: progressPink,
+                            baseBarColor: PlayerProgressStyle.background,
+                            bufferedBarColor: PlayerProgressStyle.buffered,
+                            thumbColor: PlayerProgressStyle.thumb,
+                            thumbGlowColor: PlayerProgressStyle.thumbGlow,
+                            barHeight: PlayerProgressStyle.barHeight,
+                            thumbRadius: PlayerProgressStyle.thumbRadius,
+                            thumbGlowRadius:
+                                PlayerProgressStyle.thumbGlowRadius,
+                            thumbShape: ProgressThumbShape.biliTv,
+                            onDragStart: onDragStart,
+                            onDragUpdate: onDragUpdate,
+                            onSeek: onSeek,
+                          ),
                         ),
-                      ),
+                      ],
+                    ),
                     if (controller.showViewPoints &&
                         videoDetailController.viewPointList.isNotEmpty &&
                         videoDetailController.showVP.value)
                       Padding(
-                        padding: const .only(bottom: 2),
+                        padding: const .only(bottom: 12),
                         child: ViewPointSegmentProgressBar(
+                          height: PlayerProgressStyle.barHeight,
                           segments: videoDetailController.viewPointList,
                           onSeek: PlatformUtils.isDesktop
                               ? (position) =>
@@ -112,11 +119,11 @@ class BottomControl extends StatelessWidget {
                           progressPink,
                           list,
                           videoDetailController,
-                          4.5,
+                          10,
                         ),
                   ],
-                ),
-              ),
+                );
+              },
             ),
           ),
           buildBottomControl(),

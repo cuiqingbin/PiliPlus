@@ -13,6 +13,7 @@ import 'package:PiliPlus/common/widgets/image_grid/image_grid_view.dart'
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/grpc/reply.dart';
 import 'package:PiliPlus/http/fav.dart';
+import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
@@ -72,7 +73,7 @@ List<SettingsModel> get extraSettings => [
   ] else if (Platform.isAndroid)
     SwitchModel(
       title: '允许三方APP访问私有存储',
-      subtitle: '允许三方APP（例如MT管理器）通过访问外部存储的方式访问私有存储下的文件',
+      subtitle: '谨慎开启：允许三方文件管理器（如MT管理器）访问含登录凭证在内的私有目录',
       leading: const Icon(Icons.storage),
       setKey: SettingBoxKey.enableDocProvider,
       defaultVal: Pref.enableDocProvider,
@@ -607,8 +608,8 @@ List<SettingsModel> get extraSettings => [
     defaultVal: false,
     onChanged: (value) => MemberTabType.showMemberShop = value,
   ),
-  const SplitModel(
-    normalModel: NormalModel.split(
+  SplitModel(
+    normalModel: const NormalModel.split(
       title: '设置代理',
       subtitle: '设置代理 host:port',
       leading: Icon(Icons.airplane_ticket_outlined),
@@ -617,6 +618,7 @@ List<SettingsModel> get extraSettings => [
       defaultVal: false,
       setKey: SettingBoxKey.enableSystemProxy,
       onTap: _showProxyDialog,
+      onChanged: (_) => Request.resetAdapters(),
     ),
   ),
   NormalModel(
@@ -1162,12 +1164,15 @@ void _showProxyDialog(BuildContext context) {
             Get.back();
             GStorage.setting.put(
               SettingBoxKey.systemProxyHost,
-              systemProxyHost,
+              systemProxyHost.trim(),
             );
             GStorage.setting.put(
               SettingBoxKey.systemProxyPort,
-              systemProxyPort,
+              systemProxyPort.trim(),
             );
+            if (Pref.enableSystemProxy) {
+              Request.resetAdapters();
+            }
           },
           child: const Text('确认'),
         ),
@@ -1202,14 +1207,19 @@ void _showCacheDialog(BuildContext context, VoidCallback setState) {
           onPressed: () async {
             try {
               final val = num.parse(valueStr);
+              if (val <= 0) {
+                SmartDialog.showToast('请输入大于 0 的数值');
+                return;
+              }
               Get.back();
               await GStorage.setting.put(
                 SettingBoxKey.maxCacheSize,
                 val * 1024 * 1024,
               );
               setState();
+              SmartDialog.showToast('设置成功，重启应用后生效');
             } catch (e) {
-              SmartDialog.showToast(e.toString());
+              SmartDialog.showToast('请输入有效数字');
             }
           },
           child: const Text('确定'),

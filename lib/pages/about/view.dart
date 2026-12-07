@@ -237,23 +237,30 @@ Commit Hash: ${BuildConfig.commitHash}''',
           ListTile(
             title: const Text('导入/导出登录信息'),
             leading: const Icon(Icons.import_export_outlined),
-            onTap: () => showImportExportDialog<Map>(
-              context,
-              title: '登录信息',
-              localFileName: () => 'account',
-              onExport: () =>
-                  Utils.jsonEncoder.convert(Accounts.account.toMap()),
-              onImport: (json) async {
-                final res = json.map(
-                  (key, value) => MapEntry(key, LoginAccount.fromJson(value)),
-                );
-                await Accounts.account.putAll(res);
-                await Accounts.refresh();
-                MineController.anonymity.value = !Accounts.heartbeat.isLogin;
-                if (Accounts.main.isLogin) {
-                  await LoginUtils.onLoginMain();
-                }
-              },
+            onTap: () => showConfirmDialog(
+              context: context,
+              title: const Text('安全提示'),
+              content: const Text(
+                '登录信息包含明文 Cookie 与访问令牌，请勿分享给他人或在公共剪贴板留存，确认继续？',
+              ),
+              onConfirm: () => showImportExportDialog<Map>(
+                context,
+                title: '登录信息',
+                localFileName: () => 'account',
+                onExport: () =>
+                    Utils.jsonEncoder.convert(Accounts.account.toMap()),
+                onImport: (json) async {
+                  final res = json.map(
+                    (key, value) => MapEntry(key, LoginAccount.fromJson(value)),
+                  );
+                  await Accounts.account.putAll(res);
+                  await Accounts.refresh();
+                  MineController.anonymity.value = !Accounts.heartbeat.isLogin;
+                  if (Accounts.main.isLogin) {
+                    await LoginUtils.onLoginMain();
+                  }
+                },
+              ),
             ),
           ),
           ListTile(

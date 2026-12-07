@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/animated_height.dart';
 import 'package:PiliPlus/common/widgets/color_palette.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -7,7 +8,6 @@ import 'package:PiliPlus/main.dart' show MyApp;
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
-import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
 import 'package:PiliPlus/pages/setting/widgets/popup_item.dart';
@@ -75,7 +75,6 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
     final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
       color: theme.colorScheme.outline,
     );
-    final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.viewPaddingOf(
       context,
     ).copyWith(top: 0, bottom: 0);
@@ -154,15 +153,10 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
             child: Obx(_buildColorPanel),
           ),
           Padding(
-            padding: padding,
-            child: ExcludeFocus(
+            padding: padding + const .symmetric(horizontal: 12),
+            child: const ExcludeFocus(
               child: IgnorePointer(
-                child: Container(
-                  height: size.height / 2,
-                  width: size.width,
-                  color: theme.colorScheme.surface,
-                  child: const HomePage(),
-                ),
+                child: _ThemePreview(),
               ),
             ),
           ),
@@ -293,4 +287,323 @@ class _ColorSelectController extends GetxController {
   final RxBool dynamicColor = Pref.dynamicColor.obs;
   final RxInt currentColor = Pref.customColor.obs;
   final Rx<ThemeType> themeType = Pref.themeType.obs;
+}
+
+class _ThemePreview extends StatelessWidget {
+  const _ThemePreview();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final feedBg = colorScheme.isDark
+        ? colorScheme.surface
+        : Style.feedBackground;
+    final cardBg = colorScheme.isDark
+        ? colorScheme.surfaceContainer
+        : colorScheme.surface;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: Style.mdRadius,
+        border: Border.all(
+          color: colorScheme.outline.withValues(alpha: 0.16),
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: Style.mdRadius,
+        child: Column(
+          mainAxisSize: .min,
+          children: [
+            // Mock search bar
+            Padding(
+              padding: const .fromLTRB(12, 10, 12, 6),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 15,
+                    backgroundColor: colorScheme.primaryContainer,
+                    child: Icon(
+                      Icons.person,
+                      size: 16,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colorScheme.onSecondaryContainer.withValues(
+                          alpha: 0.06,
+                        ),
+                        borderRadius: const .all(.circular(16)),
+                      ),
+                      child: SizedBox(
+                        height: 30,
+                        child: Padding(
+                          padding: const .symmetric(horizontal: 10),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_outlined,
+                                size: 16,
+                                color: colorScheme.outline,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '搜索',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colorScheme.outline,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Icon(
+                    Icons.mail_outline,
+                    size: 20,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+            // Mock tabs
+            Padding(
+              padding: const .symmetric(horizontal: 12),
+              child: Row(
+                mainAxisAlignment: .spaceEvenly,
+                children: [
+                  for (final (label, selected) in const [
+                    ('直播', false),
+                    ('推荐', true),
+                    ('热门', false),
+                    ('追番', false),
+                  ])
+                    Padding(
+                      padding: const .symmetric(horizontal: 8, vertical: 6),
+                      child: Column(
+                        mainAxisSize: .min,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: selected ? .w600 : .w400,
+                              color: selected
+                                  ? colorScheme.primary
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          SizedBox(
+                            width: 18,
+                            height: 2.5,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? colorScheme.primary
+                                    : Colors.transparent,
+                                borderRadius: const .all(.circular(2)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            // Mock feed with 2 video cards
+            ColoredBox(
+              color: feedBg,
+              child: Padding(
+                padding: const .all(8),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: _buildMockCard(
+                        colorScheme: colorScheme,
+                        cardBg: cardBg,
+                        title: '示例视频卡片标题预览效果',
+                        upName: 'UP主示例',
+                        views: '12.3万',
+                        duration: '05:20',
+                      ),
+                    ),
+                    Expanded(
+                      child: _buildMockCard(
+                        colorScheme: colorScheme,
+                        cardBg: cardBg,
+                        title: '主题配色卡片布局展示',
+                        upName: '哔哩哔哩',
+                        views: '8.6万',
+                        duration: '10:08',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMockCard({
+    required ColorScheme colorScheme,
+    required Color cardBg,
+    required String title,
+    required String upName,
+    required String views,
+    required String duration,
+  }) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: Style.mdRadius,
+      ),
+      child: ClipRRect(
+        borderRadius: Style.mdRadius,
+        child: Column(
+          crossAxisAlignment: .start,
+          mainAxisSize: .min,
+          children: [
+            AspectRatio(
+              aspectRatio: Style.aspectRatio,
+              child: Stack(
+                fit: .expand,
+                children: [
+                  ColoredBox(
+                    color: colorScheme.secondaryContainer.withValues(
+                      alpha: 0.5,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.play_circle_outline,
+                        size: 28,
+                        color: colorScheme.onSecondaryContainer.withValues(
+                          alpha: 0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: .topCenter,
+                          end: .bottomCenter,
+                          colors: [Colors.transparent, Colors.black54],
+                        ),
+                      ),
+                      child: SizedBox(height: 28),
+                    ),
+                  ),
+                  Positioned(
+                    left: 6,
+                    right: 6,
+                    bottom: 4,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.play_arrow_outlined,
+                          size: 13,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 2),
+                        Expanded(
+                          child: Text(
+                            views,
+                            maxLines: 1,
+                            overflow: .ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          duration,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const .fromLTRB(6, 7, 6, 6),
+              child: Column(
+                crossAxisAlignment: .start,
+                mainAxisSize: .min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: .ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.25,
+                      fontWeight: .w500,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    spacing: 4,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: const .all(.circular(2)),
+                          border: .all(color: colorScheme.outline, width: 0.7),
+                        ),
+                        child: Padding(
+                          padding: const .symmetric(horizontal: 3, vertical: 1),
+                          child: Text(
+                            'UP',
+                            style: TextStyle(
+                              fontSize: 8,
+                              height: 1,
+                              color: colorScheme.outline,
+                              fontWeight: .w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          upName,
+                          maxLines: 1,
+                          overflow: .ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colorScheme.outline,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

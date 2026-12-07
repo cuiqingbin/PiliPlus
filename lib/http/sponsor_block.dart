@@ -23,7 +23,7 @@ abstract final class SponsorBlock {
     headers: kDebugMode
         ? null
         : {
-            'origin': Constants.appName,
+            'origin': Constants.packageId,
             'x-ext-version': BuildConfig.versionName,
           },
     validateStatus: (status) => true,
@@ -147,7 +147,7 @@ abstract final class SponsorBlock {
         'userID': Pref.blockUserID,
         'userAgent': kDebugMode
             ? Constants.userAgent
-            : '${Constants.appName}/${BuildConfig.versionName}',
+            : '${Constants.packageId}/${BuildConfig.versionName}',
         'videoDuration': videoDuration,
         'segments': segments
             .map(

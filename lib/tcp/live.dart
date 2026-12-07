@@ -48,7 +48,7 @@ class PackageHeaderRes extends PackageHeader {
   final int headerSize;
 
   static PackageHeaderRes? fromBytesData(Uint8List data) {
-    if (data.length < 10) {
+    if (data.length < 16) {
       logger.w('数据不足以解析PackageHeader');
       return null;
     }
@@ -145,12 +145,16 @@ class LiveMessageStream {
   String streamToken;
   int roomId, uid;
   List<String> servers;
+  final void Function()? onConnected;
+  final void Function()? onDisconnected;
   final List<void Function(dynamic obj)> _eventListeners = [];
   LiveMessageStream({
     required this.streamToken,
     required this.roomId,
     required this.uid,
     required this.servers,
+    this.onConnected,
+    this.onDisconnected,
   });
 
   static final _zlib = ZLibDecoder();
@@ -181,19 +185,28 @@ class LiveMessageStream {
     // final marshaledData = authPackage.marshal();
     // logger.d(marshaledData);
     try {
-      Future<WebSocketChannel> getSocket() async {
+      Future<WebSocketChannel?> getSocket() async {
         for (final server in servers) {
+          if (!_active) break;
+          WebSocketChannel? channel;
           try {
-            final channel = WebSocketChannel.connect(Uri.parse(server));
-            await channel.ready;
+            channel = WebSocketChannel.connect(Uri.parse(server));
+            await channel.ready.timeout(const Duration(seconds: 5));
+            if (!_active) {
+              channel.sink.close().ignore();
+              return null;
+            }
             return channel;
-          } catch (_) {}
+          } catch (_) {
+            channel?.sink.close().ignore();
+          }
         }
+        if (!_active) return null;
         throw Exception("all servers connect failed");
       }
 
       _channel = await getSocket();
-      if (!_active) {
+      if (!_active || _channel == null) {
         if (kDebugMode) logger.i("$logTag init inactive $hashCode");
         close();
         return;
@@ -203,48 +216,74 @@ class LiveMessageStream {
       //   ..d('$logTag ===> 发送认证包');
       _socketSubscription = _channel?.stream.listen(
         onData,
-        onDone: close,
-        onError: (_) => close(),
+        onDone: _handleDisconnect,
+        onError: (_) => _handleDisconnect(),
       );
       _channel?.sink.add(authPackage.marshal());
     } catch (e) {
-      SmartDialog.showToast("弹幕地址链接失败: $e");
+      if (!_active) return;
+      if (onDisconnected == null) {
+        SmartDialog.showToast("弹幕地址链接失败: $e");
+      } else if (kDebugMode) {
+        logger.w("$logTag connect failed: $e");
+      }
+      _handleDisconnect();
     }
+  }
+
+  void _handleDisconnect() {
+    if (!_active) return;
+    final cb = onDisconnected;
+    close();
+    cb?.call();
   }
 
   @pragma('vm:notify-debugger-on-exception')
   void _processingData(Uint8List data) {
-    try {
-      final subHeader = PackageHeaderRes.fromBytesData(data);
-      if (subHeader != null) {
-        if (_eventListeners.isNotEmpty) {
+    var offset = 0;
+    while (offset < data.length) {
+      final slice = offset == 0 ? data : Uint8List.sublistView(data, offset);
+      final subHeader = PackageHeaderRes.fromBytesData(slice);
+      if (subHeader == null ||
+          subHeader.headerSize < 16 ||
+          subHeader.totalSize < subHeader.headerSize ||
+          offset + subHeader.totalSize > data.length) {
+        break;
+      }
+      if (_eventListeners.isNotEmpty &&
+          subHeader.totalSize > subHeader.headerSize) {
+        try {
           final msgBody = jsonDecode(
             utf8.decode(
               Uint8List.sublistView(
                 data,
-                subHeader.headerSize,
-                subHeader.totalSize,
+                offset + subHeader.headerSize,
+                offset + subHeader.totalSize,
               ),
             ),
           );
-          for (final f in _eventListeners) {
-            f(msgBody);
+          if (_eventListeners.length == 1) {
+            _eventListeners[0](msgBody);
+          } else {
+            for (final f in List<void Function(dynamic)>.of(_eventListeners)) {
+              if (!_active) break;
+              f(msgBody);
+            }
           }
-        }
-        if (subHeader.totalSize < data.length) {
-          _processingData(Uint8List.sublistView(data, subHeader.totalSize));
-        }
+        } catch (_) {}
       }
-    } catch (_) {}
+      offset += subHeader.totalSize;
+    }
   }
 
-  Future<void> _heartBeat() async {
+  void _heartBeat() {
     if (!_active) {
       if (kDebugMode) logger.i("$logTag init heartBeat inactive $hashCode");
       close();
       return;
     }
     if (kDebugMode) logger.i("$logTag 直播间信息流认证成功 $hashCode");
+    onConnected?.call();
     int heartBeatCount = 1;
     _timer ??= Timer.periodic(const Duration(seconds: 30), (timer) {
       if (!_active) {
@@ -262,9 +301,16 @@ class LiveMessageStream {
         ),
       );
       try {
-        _channel?.sink.add(package.marshal());
+        final channel = _channel;
+        if (channel == null) {
+          timer.cancel();
+          _handleDisconnect();
+          return;
+        }
+        channel.sink.add(package.marshal());
       } catch (_) {
         timer.cancel();
+        _handleDisconnect();
       }
       heartBeatCount++;
     });
@@ -276,7 +322,8 @@ class LiveMessageStream {
 
   @pragma('vm:notify-debugger-on-exception')
   void onData(dynamic data) {
-    final header = PackageHeaderRes.fromBytesData(data as Uint8List);
+    if (data is! Uint8List) return;
+    final header = PackageHeaderRes.fromBytesData(data);
     if (header != null) {
       //心跳包回复不用处理
       if (header.operationCode == 3) return;
@@ -318,7 +365,7 @@ class LiveMessageStream {
     _eventListeners.clear();
     _socketSubscription?.cancel();
     _socketSubscription = null;
-    _channel?.sink.close();
+    _channel?.sink.close().ignore();
     _channel = null;
   }
 }

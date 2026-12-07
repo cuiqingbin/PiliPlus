@@ -49,7 +49,7 @@ typedef _StatusConfig = (
 );
 
 class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
-  static final List<MediaItem> _item = [];
+  static final List<(String herotag, MediaItem item)> _item = [];
   bool enableBackgroundPlay = Pref.enableBackgroundPlay;
 
   Future<void>? Function()? onPlay;
@@ -57,6 +57,12 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
   Future<void>? Function(Duration position)? onSeek;
   void Function()? onSkipToNext;
   void Function()? onSkipToPrevious;
+  void Function(bool duck)? onDuck;
+  bool Function()? onIsPlaying;
+
+  bool get isPlaying =>
+      onIsPlaying?.call() ??
+      (PlPlayerController.getPlayerStatusIfExists() == PlayerStatus.playing);
 
   @override
   Future<void> play() {
@@ -66,9 +72,9 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> pause() {
+  Future<void> pause({bool isInterrupt = false}) {
     return onPause?.call() ??
-        PlPlayerController.pauseIfExists() ??
+        PlPlayerController.pauseIfExists(isInterrupt: isInterrupt) ??
         Future.syncValue(null);
   }
 
@@ -120,6 +126,18 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     if (!mediaItem.isClosed) mediaItem.add(newMediaItem);
   }
 
+  void _updateAndroidPipActions(bool isLive, bool playing) {
+    if (Platform.isAndroid &&
+        (AndroidHelper.isPipMode ||
+            PlPlayerController.instance?.isAutoEnterPip == true)) {
+      AndroidHelper.updatePipActions(
+        PlatformDispatcher.instance.engineId!,
+        isLive,
+        playing,
+      );
+    }
+  }
+
   Duration? _lastPos;
   _StatusConfig? _lastConfig;
   void onUpdateState(
@@ -130,23 +148,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     required double speed,
     String? debugLabel,
   }) {
-    if (!enableBackgroundPlay || _item.isEmpty) {
-      return;
-    }
-
     if (onPlay != null && debugLabel == 'onVideoPaused') return;
-
-    final newConfig = (status, isBuffering, isLive, speed);
-    if (_lastConfig == newConfig) {
-      if (_lastPos != null) {
-        final pos = position.inSeconds;
-        final lastPos = _lastPos!.inSeconds;
-        _lastPos = position;
-        if (pos == lastPos && pos != 0) return;
-      }
-    }
-    _lastConfig = newConfig;
-    _lastPos = position;
 
     final AudioProcessingState processingState;
     final bool playing;
@@ -161,6 +163,27 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
         playing = false;
         processingState = isBuffering ? .buffering : .ready;
     }
+
+    if (onPlay == null) {
+      _updateAndroidPipActions(isLive, playing);
+    }
+
+    if (!enableBackgroundPlay || _item.isEmpty) {
+      return;
+    }
+
+    final newConfig = (status, isBuffering, isLive, speed);
+    if (_lastConfig == newConfig) {
+      if (_lastPos != null) {
+        final pos = position.inSeconds;
+        final lastPos = _lastPos!.inSeconds;
+        _lastPos = position;
+        if (pos == lastPos && pos != 0) return;
+      }
+    }
+    _lastConfig = newConfig;
+    _lastPos = position;
+
     _updateState(
       processingState,
       playing,
@@ -183,12 +206,14 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
         updatePosition: position,
         speed: speed,
         controls: [
-          if (!isLive)
-            const MediaControl(
+          if (!isLive) ...const [
+            MediaControl.skipToPrevious,
+            MediaControl(
               androidIcon: 'drawable/ic_player_rewind_10s',
               label: 'Rewind',
               action: .rewind,
             ),
+          ],
           if (playing)
             const MediaControl(
               androidIcon: 'drawable/ic_player_pause',
@@ -201,36 +226,39 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
               label: 'Play',
               action: .play,
             ),
-          if (!isLive)
-            const MediaControl(
+          if (!isLive) ...const [
+            MediaControl(
               androidIcon: 'drawable/ic_player_fast_forward_10s',
               label: 'Fast Forward',
               action: .fastForward,
             ),
+            MediaControl.skipToNext,
+          ],
         ],
+        androidCompactActionIndices: isLive ? const [0] : const [0, 2, 4],
         playing: playing,
-        systemActions: const {.seek},
+        systemActions: isLive
+            ? const {}
+            : const {.seek, .skipToPrevious, .skipToNext},
       ),
     );
-    if (Platform.isAndroid &&
-        (AndroidHelper.isPipMode ||
-            PlPlayerController.instance?.isAutoEnterPip == true)) {
-      AndroidHelper.updatePipActions(
-        PlatformDispatcher.instance.engineId!,
-        isLive,
-        playing,
-      );
-    }
   }
 
-  void onUpdateDuration(int seconds) {
+  void onUpdateDuration(int seconds, {int? cid, bool isAudio = false}) {
     if (!enableBackgroundPlay || _item.isEmpty || seconds <= 0) return;
-    final last = _item.last;
+    if (isAudio != (onPlay != null)) return;
+    final (herotag, last) = _item.last;
     if (last.isLive == true) return;
+    if (cid != null &&
+        cid != 0 &&
+        last.id != '$cid$herotag' &&
+        last.id != '0$herotag') {
+      return;
+    }
     final newDuration = Duration(seconds: seconds);
     if (last.duration != newDuration) {
       final updated = last.copyWith(duration: newDuration);
-      _item[_item.length - 1] = updated;
+      _item[_item.length - 1] = (herotag, updated);
       setMediaItem(updated);
     }
   }
@@ -252,11 +280,13 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     Uri getUri(String? cover) => Uri.parse(ImageUtils.safeThumbnailUrl(cover));
 
     Duration resolveDuration(int fallbackSeconds) {
-      final player = PlPlayerController.instance;
-      if (player != null &&
-          (player.cid == cid || cid == 0) &&
-          player.duration.value > 0) {
-        return Duration(seconds: player.duration.value);
+      if (data is! DetailItem) {
+        final player = PlPlayerController.instance;
+        if (player != null &&
+            (player.cid == cid || cid == 0) &&
+            player.duration.value > 0) {
+          return Duration(seconds: player.duration.value);
+        }
       }
       return Duration(seconds: fallbackSeconds);
     }
@@ -338,18 +368,22 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       default:
         return;
     }
-    _item.add(mediaItem);
+    _item
+      ..removeWhere((e) => e.$1 == herotag)
+      ..add((herotag, mediaItem));
     setMediaItem(mediaItem);
   }
 
   void onVideoDetailDispose(String herotag) {
-    if (!enableBackgroundPlay) return;
+    _lastConfig = null;
+    _lastPos = null;
 
     if (_item.isNotEmpty) {
-      _item.removeWhere((item) => item.id.endsWith(herotag));
+      _item.removeWhere((e) => e.$1 == herotag);
     }
+    if (!enableBackgroundPlay) return;
     if (_item.isNotEmpty) {
-      setMediaItem(_item.last);
+      setMediaItem(_item.last.$2);
       playbackState.add(
         playbackState.value.copyWith(processingState: .ready, playing: false),
       );
@@ -357,13 +391,12 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void clearIfNeeded() {
-    if (!enableBackgroundPlay) return;
     if (_item.isEmpty) clear();
   }
 
   void clear() {
-    if (!enableBackgroundPlay) return;
-    mediaItem.add(null);
+    final hadMedia = _item.isNotEmpty || mediaItem.value != null;
+    if (!mediaItem.isClosed) mediaItem.add(null);
     _item.clear();
     _lastPos = null;
     _lastConfig = null;
@@ -374,6 +407,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
         }
      */
     if (playbackState.value.processingState == .idle) {
+      if (!hadMedia) return;
       playbackState.add(PlaybackState(processingState: .completed));
     }
     playbackState.add(PlaybackState(processingState: .idle));

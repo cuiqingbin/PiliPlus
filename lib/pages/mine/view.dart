@@ -43,6 +43,7 @@ class _MediaPageState extends CommonPageState<MinePage>
   final MineController controller = Get.putOrFind(MineController.new);
   late final MainController _mainController = Get.find<MainController>();
   late ThemeData theme;
+  late TextScaler textScaler;
 
   @override
   bool get wantKeepAlive => true;
@@ -71,6 +72,7 @@ class _MediaPageState extends CommonPageState<MinePage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     theme = Theme.of(context);
+    textScaler = MediaQuery.textScalerOf(context);
   }
 
   @override
@@ -254,8 +256,7 @@ class _MediaPageState extends CommonPageState<MinePage>
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          GestureDetector(
-            behavior: .opaque,
+          InkWell(
             onTap: controller.onLogin,
             onLongPress: () {
               Feedback.forLongPress(context);
@@ -522,7 +523,7 @@ class _MediaPageState extends CommonPageState<MinePage>
           return const SizedBox.shrink();
         }
         child = SizedBox(
-          height: 180,
+          height: 136 + textScaler.scale(44),
           child: ListView.separated(
             itemCount: response.length,
             controller: tabCtr.scrollController,
@@ -542,7 +543,28 @@ class _MediaPageState extends CommonPageState<MinePage>
         if (errMsg == null) return const SizedBox.shrink();
         child = SizedBox(
           height: 160,
-          child: Center(child: Text(errMsg, textAlign: .center)),
+          child: Center(
+            child: Padding(
+              padding: const .symmetric(horizontal: 16),
+              child: Column(
+                mainAxisSize: .min,
+                spacing: 8,
+                children: [
+                  Text(
+                    errMsg,
+                    maxLines: 2,
+                    overflow: .ellipsis,
+                    textAlign: .center,
+                  ),
+                  FilledButton.tonal(
+                    onPressed: tabCtr.onRefresh,
+                    style: Style.buttonStyle,
+                    child: const Text('点击重试'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         );
     }
     final secondary = theme.colorScheme.secondary;

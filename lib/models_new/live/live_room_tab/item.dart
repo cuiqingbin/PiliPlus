@@ -24,7 +24,7 @@ class LiveRoomScheduleTab {
         continue;
       }
       final title = raw['title'] as String? ?? '';
-      var url = raw['jump_url'] as String? ?? '';
+      var url = (raw['jump_url'] as String? ?? '').trim();
       if (title.isEmpty || url.isEmpty) {
         continue;
       }
@@ -32,6 +32,9 @@ class LiveRoomScheduleTab {
         url = 'https:$url';
       } else if (url.startsWith('http://')) {
         url = url.replaceFirst('http://', 'https://');
+      }
+      if (!url.startsWith('https://') && !url.startsWith('http://')) {
+        continue;
       }
 
       final tab = raw['tab'];

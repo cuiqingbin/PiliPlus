@@ -75,7 +75,11 @@ class LoginAccount extends Account {
 
   @override
   late final String csrf =
-      cookieJar.domainCookies['bilibili.com']!['/']!['bili_jct']!.cookie.value;
+      cookieJar
+          .domainCookies['bilibili.com']?['/']?['bili_jct']
+          ?.cookie
+          .value ??
+      '';
 
   bool _hasDelete = false;
 
@@ -99,10 +103,12 @@ class LoginAccount extends Account {
     'type': type.map((i) => i.index).toList(),
   };
 
-  late final String _midStr = cookieJar
-      .domainCookies['bilibili.com']!['/']!['DedeUserID']!
-      .cookie
-      .value;
+  late final String _midStr =
+      cookieJar
+          .domainCookies['bilibili.com']?['/']?['DedeUserID']
+          ?.cookie
+          .value ??
+      '0';
 
   late final Box<LoginAccount> _box = Accounts.account;
 

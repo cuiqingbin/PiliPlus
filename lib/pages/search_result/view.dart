@@ -75,24 +75,49 @@ class _SearchResultPageState extends State<SearchResultPage>
             width: 1,
           ),
         ),
-        title: GestureDetector(
-          onTap: () {
-            if (_isFromSearch) {
-              Get.back(result: true);
-            } else {
-              Get.offNamed(
-                '/search',
-                parameters: {'text': _searchResultController.keyword},
-              );
-            }
-          },
-          behavior: HitTestBehavior.opaque,
-          child: SizedBox(
-            width: double.infinity,
-            child: Text(
-              _searchResultController.keyword,
-              style: theme.textTheme.titleMedium,
-              maxLines: 1,
+        title: Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Material(
+            color: theme.colorScheme.onSecondaryContainer.withValues(
+              alpha: 0.06,
+            ),
+            borderRadius: const BorderRadius.all(Radius.circular(18)),
+            child: InkWell(
+              borderRadius: const BorderRadius.all(Radius.circular(18)),
+              onTap: () {
+                if (_isFromSearch) {
+                  Get.back(result: true);
+                } else {
+                  Get.offNamed(
+                    '/search',
+                    parameters: {'text': _searchResultController.keyword},
+                  );
+                }
+              },
+              child: Container(
+                height: 36,
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.search_outlined,
+                      size: 18,
+                      color: theme.colorScheme.outline,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _searchResultController.keyword,
+                        style: theme.textTheme.titleMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/skeleton/skeleton.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:material_ui/material_ui.dart';
 
 class VideoCardVSkeleton extends StatelessWidget {
@@ -12,7 +13,9 @@ class VideoCardVSkeleton extends StatelessWidget {
     return Skeleton(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colorScheme.surface,
+          color: colorScheme.isDark
+              ? colorScheme.surfaceContainer
+              : colorScheme.surface,
           borderRadius: Style.mdRadius,
         ),
         child: Column(
@@ -23,7 +26,7 @@ class VideoCardVSkeleton extends StatelessWidget {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: color,
-                  borderRadius: Style.mdRadius,
+                  borderRadius: const .vertical(top: Style.imgRadius),
                 ),
               ),
             ),

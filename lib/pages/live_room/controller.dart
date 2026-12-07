@@ -534,6 +534,10 @@ class LiveRoomController extends GetxController {
     _shieldUids = uids;
   }
 
+  void addShieldUid(int uid) {
+    _shieldUids = {..._shieldUids, uid};
+  }
+
   bool isBlocked(String text, Object uid) {
     return _keywordList.any(text.contains) || _shieldUids.contains(uid);
   }

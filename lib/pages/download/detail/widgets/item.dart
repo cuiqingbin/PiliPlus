@@ -249,65 +249,68 @@ class DetailItem extends StatelessWidget {
                       top: 6.0,
                       type: PBadgeType.gray,
                     ),
-                  if (progress != null)
-                    ListenableBuilder(
-                      listenable: progress!,
-                      builder: (_, _) {
-                        final progress = GStorage.watchProgress.get(
-                          cid.toString(),
-                        );
-                        if (progress != null) {
-                          return Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: Column(
-                              crossAxisAlignment: .end,
-                              children: [
-                                Padding(
-                                  padding: const .only(right: 6, bottom: 3),
-                                  child: PBadge(
-                                    isStack: false,
-                                    text: progress >= entry.totalTimeMilli - 400
-                                        ? '已看完'
-                                        : '${DurationUtils.formatDuration(
-                                                progress ~/ 1000,
-                                              )}/'
-                                              '${DurationUtils.formatDuration(
-                                                entry.totalTimeMilli ~/ 1000,
-                                              )}',
-                                    type: .gray,
-                                  ),
-                                ),
-                                VideoProgressIndicator(
-                                  color: theme.colorScheme.primary,
-                                  backgroundColor:
-                                      theme.colorScheme.secondaryContainer,
-                                  progress: progress / entry.totalTimeMilli,
-                                ),
-                              ],
-                            ),
+                  if (entry.totalTimeMilli > 0)
+                    if (progress != null)
+                      ListenableBuilder(
+                        listenable: progress!,
+                        builder: (_, _) {
+                          final progress = GStorage.watchProgress.get(
+                            cid.toString(),
                           );
-                        }
-                        return PBadge(
-                          text: DurationUtils.formatDuration(
-                            entry.totalTimeMilli ~/ 1000,
-                          ),
-                          right: 6.0,
-                          bottom: 7.0,
-                          type: PBadgeType.gray,
-                        );
-                      },
-                    )
-                  else if (entry.totalTimeMilli != 0)
-                    PBadge(
-                      text: DurationUtils.formatDuration(
-                        entry.totalTimeMilli ~/ 1000,
+                          if (progress != null) {
+                            return Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: Column(
+                                crossAxisAlignment: .end,
+                                children: [
+                                  Padding(
+                                    padding: const .only(right: 6, bottom: 3),
+                                    child: PBadge(
+                                      isStack: false,
+                                      text:
+                                          progress >= entry.totalTimeMilli - 400
+                                          ? '已看完'
+                                          : '${DurationUtils.formatDuration(
+                                                  progress ~/ 1000,
+                                                )}/'
+                                                '${DurationUtils.formatDuration(
+                                                  entry.totalTimeMilli ~/ 1000,
+                                                )}',
+                                      type: .gray,
+                                    ),
+                                  ),
+                                  VideoProgressIndicator(
+                                    color: theme.colorScheme.primary,
+                                    backgroundColor:
+                                        theme.colorScheme.secondaryContainer,
+                                    progress: (progress / entry.totalTimeMilli)
+                                        .clamp(0.0, 1.0),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                          return PBadge(
+                            text: DurationUtils.formatDuration(
+                              entry.totalTimeMilli ~/ 1000,
+                            ),
+                            right: 6.0,
+                            bottom: 7.0,
+                            type: PBadgeType.gray,
+                          );
+                        },
+                      )
+                    else
+                      PBadge(
+                        text: DurationUtils.formatDuration(
+                          entry.totalTimeMilli ~/ 1000,
+                        ),
+                        right: 6,
+                        bottom: 7,
+                        type: PBadgeType.gray,
                       ),
-                      right: 6,
-                      bottom: 7,
-                      type: PBadgeType.gray,
-                    ),
                   Positioned.fill(
                     child: selectMask(
                       theme.colorScheme,
@@ -408,10 +411,11 @@ class DetailItem extends StatelessWidget {
                                                 status == DownloadStatus.pause
                                             ? '${curDownload.downloadedBytes.formatSize}/${curDownload.totalBytes.formatSize}'
                                             : '',
-                                        progress: curDownload.totalBytes == 0
+                                        progress: curDownload.totalBytes <= 0
                                             ? 0
-                                            : curDownload.downloadedBytes /
-                                                  curDownload.totalBytes,
+                                            : (curDownload.downloadedBytes /
+                                                      curDownload.totalBytes)
+                                                  .clamp(0.0, 1.0),
                                         color: color,
                                         highlightColor: theme.highlightColor,
                                       );
@@ -434,12 +438,12 @@ class DetailItem extends StatelessWidget {
 
   Widget entryProgress(ThemeData theme) => progressWidget(
     statusMsg: entry.status.message,
-    progressStr: entry.totalBytes == 0
+    progressStr: entry.totalBytes <= 0
         ? ''
         : '${entry.downloadedBytes.formatSize}/${entry.totalBytes.formatSize}',
-    progress: entry.totalBytes == 0
+    progress: entry.totalBytes <= 0
         ? 0
-        : entry.downloadedBytes / entry.totalBytes,
+        : (entry.downloadedBytes / entry.totalBytes).clamp(0.0, 1.0),
     color: theme.colorScheme.outline,
     highlightColor: theme.highlightColor,
   );
